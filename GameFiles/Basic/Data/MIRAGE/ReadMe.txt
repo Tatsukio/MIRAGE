@@ -40,6 +40,9 @@ General:
  - Added missing text lines in localization files. Translated untranslated English text to Locale language, fixed bugs
  - Group numbers above units are now removed when the selection is cleared
  - Fixed a script error on maps that have item restrictions but no hero restrictions
+ - Units can no longer carry more than one item after they dropped an item
+ - Units no longer get stuck when the item they want to pick up or drop disappears
+ - Fixed possible script errors when a unit was removed while entering a bunker or delivering resources
 
 Multiplayer campaign and maps with custom gameplay:
  - Fixed crash during CrashRPG and BFPW Highland maps loading
@@ -74,6 +77,7 @@ Dustriders:
  - Shaman will play unique voicelines when using abilities
  - Fixed default dustriders 10000 points presets that would cause all units and resources to be removed after loading
  - Floating harbour's turtles from now on playing death animation when harbour is destroyed
+ - Shaman termites no longer use up the cooldown without effect when the shaman has to walk again to reach the target
 
 Dragon Clan:
  - Fixed a bug because of which the mortar tower's selection circle was missing
@@ -85,6 +89,7 @@ Dragon Clan:
  - Seismosaurus enchain can no longer be used on units currently performing a jetpack jump or using ladders
  - Pirate ship from now on has build shortcut
  - Large tower from now on has build shortcut
+ - The unit now turns towards the fireworks after placing them
 
 Norsemen:
  - Fixed workers pannier incorrect position
