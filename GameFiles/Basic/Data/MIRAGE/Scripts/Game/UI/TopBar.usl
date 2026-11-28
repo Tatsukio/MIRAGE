@@ -192,6 +192,11 @@ class CRessourceBar inherit CAlphaMaskedStaticCtrl
 
 	var CGameTime	m_xLastResLimitMsgTime;
 	var bool		m_bPrintedResLimitMsg;
+	var CGameTime	m_xLastResFullMsgTime;	//MIRAGE: own interval for the "storage full" message
+	var bool		m_bPrintedResFullMsg;
+
+	const real	RES_LIMIT_MSG_INTERVAL = 60.0f;	//MIRAGE: seconds between resource messages (missing resources)
+	const real	RES_FULL_MSG_INTERVAL = 60.0f;	//MIRAGE: seconds between "resource cap reached" messages
 
 	class CResourceProgressBar inherit CProgressBar
 
@@ -483,7 +488,7 @@ class CRessourceBar inherit CAlphaMaskedStaticCtrl
 		var CGameTime xNow = CTimeMgr.Get().GetTime();	// Gets the current GameTime ...
 		var CGameTimeSpan xDT = xNow - m_xLastResLimitMsgTime;	// ... and sets the DeltaTime between now and the last call.
 		var real fTime = xDT.GetSecondsF();
-		if (!m_bPrintedResLimitMsg || fTime > 15.0f || fTime < 0.0f) then
+		if (!m_bPrintedResLimitMsg || fTime > RES_LIMIT_MSG_INTERVAL || fTime < 0.0f) then
 			var string sSound = "voice_" + m_sTribe, sMsg;
 			sSound.MakeLower();
 			// Henry: depleeted resources have priority over maxed ones
@@ -497,7 +502,7 @@ class CRessourceBar inherit CAlphaMaskedStaticCtrl
 				endif;
 				CFeedback.Print(05h, sMsgDepleetedRes + ": " + CLocalizer.Get().Translate(sMsg));
 				CGameInputController.ms_xUISoundMgr.PlayFeedbackSoundEvent(sSound,"",CSoundMgrCln.SOUND_VOLTRACK_GLOBAL);
-			elseif (CMirageClnMgr.Get().GetFeedback(CMirageClnMgr.FB_FULLSTORAGE) && (m_bFullRes || iMaxedRes != 0) && !CMirageClnMgr.Get().IsResUnlimited()) then
+			elseif (CMirageClnMgr.Get().GetFeedback(CMirageClnMgr.FB_FULLSTORAGE) && (m_bFullRes || iMaxedRes != 0) && !CMirageClnMgr.Get().IsResUnlimited() && IsResFullMsgDue(xNow)) then
 				if (m_bFullRes) then
 					sMsg = "_NT_BldgFailRscCap";
 					sSound += "_res_full_gen";
@@ -506,11 +511,20 @@ class CRessourceBar inherit CAlphaMaskedStaticCtrl
 					sSound += "_res_full_" + m_asResources[iMaxedRes];
 				endif;
 				CFeedback.Print(05h, sMsgFullRes + ": " + CLocalizer.Get().Translate(sMsg));
+				m_xLastResFullMsgTime = xNow;
+				m_bPrintedResFullMsg = true;
 				CGameInputController.ms_xUISoundMgr.PlayFeedbackSoundEvent(sSound,"",CSoundMgrCln.SOUND_VOLTRACK_GLOBAL);
 			endif;
 			m_xLastResLimitMsgTime = xNow;
 			m_bPrintedResLimitMsg = true;
 		endif;
+	endproc;
+
+	//MIRAGE: "resource cap reached" only every RES_FULL_MSG_INTERVAL seconds
+	proc bool IsResFullMsgDue(CGameTime p_xNow)
+		if (!m_bPrintedResFullMsg) then return true; endif;
+		var real fTime = (p_xNow - m_xLastResFullMsgTime).GetSecondsF();
+		return fTime >= RES_FULL_MSG_INTERVAL || fTime < 0.0f;
 	endproc;
 
 	proc bool OnTimer(int p_iID)

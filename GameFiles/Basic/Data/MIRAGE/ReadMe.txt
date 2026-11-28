@@ -39,6 +39,7 @@ General:
  - Bony amulet melee defense bonus against animal class attacker from now on displayed in weapon description window
  - Skipping sequence is not allowed in multiplayer from now on
  - Added missing text lines in localization files. Translated untranslated English text to Locale language, fixed bugs
+ - The interval for audio messages about resources has been increased to 60 seconds
 
 Multiplayer campaign and maps with custom gameplay:
  - Fixed crash during CrashRPG and BFPW Highland maps loading
