@@ -1658,6 +1658,8 @@ class CCommandBar inherit CWindow
 	export var CTechTree	m_xCurTechTree;
 	var CFourCC				m_xCurMode;
 	var CFourCC				m_xCurFlyout;
+	var CPropDB				m_xTradeRates;
+	var bool				m_bTradeRatesLoaded;
 
 	var ^CActionMenu	m_pxActionMenu;
 	var ^CFlyout		m_pxFlyout;
@@ -4410,6 +4412,9 @@ class CCommandBar inherit CWindow
 		if (pxPlayer == null) then return 0; endif;
 		var ^CAttribs pxPlAttr = pxPlayer^.GetAttribs();
 		if (pxPlAttr == null) then return 0; endif;
+		if (p_sPath.Find("/Moves/BLDG/buy_") != -1) then
+			AddTradeCost(p_sPath, pxPlAttr, p_rsToolTip);
+		endif;
 		var ^CTechTree.CNode pxConditionNode = m_xCurTechTree.FindNode(p_sPath + "/conditions");
 		if (pxConditionNode == null) then return 1; endif;
 		//var string sConditionPath=;
@@ -4490,6 +4495,37 @@ class CCommandBar inherit CWindow
 			return iResNumPossible;
 		endif;
 		return 0;
+	endproc;
+
+	proc void AddTradeCost(string p_sPath, ^CAttribs p_pxPlAttr, ref string p_rsToolTip)
+		var int iBuySkulls=100;
+		var string sRes=p_sPath.Mid(p_sPath.FindRev('_')+1);
+		if(sRes!="food"&&sRes!="wood"&&sRes!="stone")then return; endif;
+		var string sTribe=m_sTribe;
+		var int iA=p_sPath.Find("/Actions/");
+		if(iA!=-1)then
+			var string sRest=p_sPath.Mid(iA+9);
+			var int iE=sRest.Find("/");
+			if(iE>0)then sTribe=sRest.Left(iE); endif;
+		endif;
+		if(!m_bTradeRatesLoaded)then
+			m_bTradeRatesLoaded=true;
+			m_xTradeRates.Load(CClientWrap.GetUrsRelPath()+"/Data/Base/Scripts/Server/settings/NewPointBuyCosts.txt");
+		endif;
+		var real fRate=1.0;
+		var ^CPropDB.CNode pxTribe=m_xTradeRates.FindNode("Resources/"+sTribe,false);
+		if(pxTribe!=null)then
+			fRate=pxTribe^.GetValueR(sRes,1.0);
+		endif;
+		if(fRate<=0.0)then fRate=1.0; endif;
+		var int iSkulls=0;
+		if(p_pxPlAttr!=null)then iSkulls=p_pxPlAttr^.GetValueInt("iron"); endif;
+		var int iPay=Math.Min(iBuySkulls, Math.Max(iSkulls,0));
+		if(iPay<=0)then iPay=iBuySkulls; endif;
+		var int iGet=((iPay.ToReal()/fRate)+0.5).ToInt();
+		var string sSkulls=iPay.ToString();
+		if(iSkulls<=0)then sSkulls+=":NA"; endif;	//shown red, the server refuses the trade
+		p_rsToolTip += "%/skulls:"+sSkulls+"/"+sRes+":+"+iGet.ToString()+"%";
 	endproc;
 
 	export proc void GatherInfo(string p_sPath, ref string p_rsToolTip)

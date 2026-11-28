@@ -40,6 +40,7 @@ General:
  - Skipping sequence is not allowed in multiplayer from now on
  - Added missing text lines in localization files. Translated untranslated English text to Locale language, fixed bugs
  - The interval for audio messages about resources has been increased to 60 seconds
+ - Added skull cost and resource gain displaying in trade buildings UI
 
 Multiplayer campaign and maps with custom gameplay:
  - Fixed crash during CrashRPG and BFPW Highland maps loading
