@@ -17,7 +17,6 @@ General:
  - Fixed a bug where a unit queued at an unbuilt SEAS or dustriders port was showing production progress same as that ports construction progress
  - Fixed a bug which was displaying incorrect wild animal's nest HealthBar color if the nest was respawned after death on non aggressive animal nests with aggressive animals in it
  - Fixed a bug where the corpse vanishing effect worked correctly only at zero world coordinates
- - Fixed a bug that caused lobby settings to reset every time the map changed and other lobby bugs
  - Fixed issue when Buildup turrets wont detect enemy near its owner unit, even if the enemy very close to it and not attack enemy as result
  - Chat window has been increased and now uses multiline
  - Added chat player colors to the recipient selection dropdown menu (in match only)
@@ -39,6 +38,8 @@ General:
  - Bony amulet melee defense bonus against animal class attacker from now on displayed in weapon description window
  - Skipping sequence is not allowed in multiplayer from now on
  - Added missing text lines in localization files. Translated untranslated English text to Locale language, fixed bugs
+ - Group numbers above units are now removed when the selection is cleared
+ - Fixed a script error on maps that have item restrictions but no hero restrictions
 
 Multiplayer campaign and maps with custom gameplay:
  - Fixed crash during CrashRPG and BFPW Highland maps loading
@@ -118,6 +119,13 @@ AI:
  - AI players can read group chats from now on
  - AI players can no longer produce seas_hovercraft on non water maps
  - Dustrider AI players can no longer produce brachiosaurus ladder
+ - Fixed AI scouts and oracle scouting reporting a failure as success, so scouting continues or stops correctly
+ - Fixed AI stopping skull collecting at the worker limit
+ - AI now searches the whole intended area for skulls and animal food, not only the closest ring around the base
+ - AI workers no longer give up animal food because of peaceful animals nearby
+ - AI tornado and quicksand now count the enemies around the chosen target when deciding where to cast
+ - Fixed Medium and Hard AI never getting their wall building resource bonus
+ - AI suicide attacks now look at all suitable units, not only the first one
 
 SDK:
  - "Export to .obj" button will also export objects AABBs as separate .obj file from now on
