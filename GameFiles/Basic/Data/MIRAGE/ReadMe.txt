@@ -75,6 +75,7 @@ Dustriders:
  - Shaman will play unique voicelines when using abilities
  - Fixed default dustriders 10000 points presets that would cause all units and resources to be removed after loading
  - Floating harbour's turtles from now on playing death animation when harbour is destroyed
+ - Reworked behavior of the ankylosaurus catapult velociraptor dino ammo, they became smarter
 
 Dragon Clan:
  - Fixed a bug because of which the mortar tower's selection circle was missing
