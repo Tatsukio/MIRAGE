@@ -4410,17 +4410,61 @@ class CKamikazeVelociraptor inherit CAnimal
 
 	const real	LIFETIME = 30.0f;
 	const int	LIFETIME_TIMER = 666;
+	const int	CHECK_ALARM_RANGE = 667;
+	const real	ALARM_RANGE_CHECK_INTERVAL = 3.0f;
 
 	export proc void OnInit(bool p_bLoad)
 		super.OnInit(p_bLoad);
+		SetActAutonomous(true);
+		SetCanUseSiege(false);
 		if (!p_bLoad) then
 			CreateTimer(LIFETIME_TIMER, CGameTimeSpan.OneSecond() * LIFETIME, false);
-		endif;
-		if (!p_bLoad) then
+			CreateTimer(CHECK_ALARM_RANGE, CGameTimeSpan.OneSecond() * ALARM_RANGE_CHECK_INTERVAL, true);
 			SetCanFightAttrib(true);
 		endif;
-		SetActAutonomous(true);
 		ExamineEnemies(true);
+	endproc;
+
+	export proc bool IsAbleToWalk()
+		return true;
+	endproc;
+
+	proc vec3 ChooseRandomDestination(real p_fRadius, real p_fAng)
+		var real fAng = (Random.GetInt()%(p_fAng * 2.0f).ToInt() - (p_fAng.ToInt())).ToReal() * 0.3f;
+		var vec3 vCurPos = GetPos();
+		var vec3 vCurDir = {0.0, 1.0, 0.0};
+		var vec3 vRotVec;
+		vRotVec.SetZ(fAng);
+		var Quat qRot;
+		qRot.FromVec3(vRotVec);
+		qRot = GetRot() * qRot;
+		qRot.VecRotateU(vCurDir);
+		vCurDir *= p_fRadius;
+		return vCurPos + vCurDir;
+	endproc;
+
+	proc bool CheckForNearbyEnemies()
+		var ^CGameObj pxEnemy = null;
+		var ^CObjList pxList = CSrvWrap.GetObjMgr()^.GetOwnerEnemyList(GetOwner());
+		var CObjList xL;
+		if (pxList != null) then
+			pxList^.CopySorted(xL, GetPos(), 100.0f);
+		endif;
+		var int i, iC = xL.NumEntries();
+		for (i = 0) cond (i < iC) iter (++i) do
+			if (xL[i].IsValid()) then
+				var ^CGameObj pxO = xL[i].GetObj();
+				if(pxO != null)then
+					pxEnemy = pxO;
+					break;
+				endif;
+			endif;
+		endfor;
+		if (pxEnemy != null) then
+			Fight(pxEnemy, pxEnemy^.GetPos(), true, false);
+			return true;
+		endif;
+		return false;
 	endproc;
 
 	export proc void Die()
@@ -4436,7 +4480,11 @@ class CKamikazeVelociraptor inherit CAnimal
 	endproc;
 
 	export proc void OnIdleTick(int p_iTime)
-		ExamineEnemies(true);
+		if (!CheckForNearbyEnemies()) then
+			var vec3 vP = ChooseRandomDestination(25.0f, 2.0f);
+			GoTo(vP, true, GetMaxSpeed(), true, true);
+			return;
+		endif;
 		UpdateAggressionPos(GetPos());
 	endproc;
 
@@ -4454,9 +4502,16 @@ class CKamikazeVelociraptor inherit CAnimal
 
 	proc void HandleEvent(ref CGameEvtPtr p_rxEvtPtr)
 		if (p_rxEvtPtr.GetClass() == ms_xTimerClass) then
-			if (p_rxEvtPtr.GetInt(0) == 666) then
+			if (p_rxEvtPtr.GetInt(0) == LIFETIME_TIMER) then
 				DeleteTimer(LIFETIME_TIMER);
 				Die();
+				return;
+			elseif (p_rxEvtPtr.GetInt(0) == CHECK_ALARM_RANGE) then
+				if (!m_xCurEnemy.IsValid()) then
+					if (!CheckForNearbyEnemies() && !HasWalkAction()) then
+						AutoScout();
+					endif;
+				endif;
 				return;
 			endif;
 		endif;
