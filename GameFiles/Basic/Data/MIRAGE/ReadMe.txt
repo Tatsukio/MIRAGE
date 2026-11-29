@@ -39,6 +39,7 @@ General:
  - Bony amulet melee defense bonus against animal class attacker from now on displayed in weapon description window
  - Skipping sequence is not allowed in multiplayer from now on
  - Added missing text lines in localization files. Translated untranslated English text to Locale language, fixed bugs
+ - Added mising Help text files, translated English text to Locale languages, fixed links in Help files
  - The interval for audio messages about resources has been increased to 60 seconds
  - Added skull cost and resource gain displaying in trade buildings UI
  - Translations for all quotes added
