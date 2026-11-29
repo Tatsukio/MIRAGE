@@ -42,6 +42,10 @@ class CLoadScreen inherit CDialogWindow
 
 	var bool	m_bShowQuotes, m_bShowLoadingDescription;
 	var int		m_iQuotes;
+	///language code of the quotes (_MIRAGE_QuotesLanguage) and the quote lines in that language, read once per file
+	var string			m_sQuotesLang;
+	var array string	m_asQuotesSEK, m_asQuotesCOM;
+	var bool			m_bQuotesSEKRead, m_bQuotesCOMRead;
 
 	const string	BACKGROUND = "LoadScreen/BackgroundImage";
 	const string	DESCRIPTION = "LoadScreen/ShowMapDescription";
@@ -684,35 +688,100 @@ class CLoadScreen inherit CDialogWindow
 		endif;
 	endproc;
 
-	export proc bool GetRandomQuote(ref array string p_rasQuote)
-		if (!m_bShowQuotes) then return false; endif;
-		var string sQuoteFile;
-		if (m_iQuotes == 1) then
-			sQuoteFile = CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/misc/quotes_community.txt";
-		elseif (m_iQuotes == 2) then
-			sQuoteFile = CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/misc/quotes.txt";
-		else
-			if ((Random.GetInt() % 2) == 1) then
-				sQuoteFile = CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/misc/quotes.txt";
-			else
-				sQuoteFile = CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/misc/quotes_community.txt";
+	///Language of the quotes: _MIRAGE_QuotesLanguage of the current locale (cz de fr hu it pl ru uk zh), "uk" if missing
+	proc string GetQuotesLanguage()
+		if (m_sQuotesLang.IsEmpty()) then
+			m_sQuotesLang = CLocalizer.Get().Translate("_MIRAGE_QuotesLanguage");
+			m_sQuotesLang.TrimLeft();
+			m_sQuotesLang.TrimRight();
+			if (m_sQuotesLang.GetLength() != 2) then
+				m_sQuotesLang = "uk";
 			endif;
 		endif;
-		if (!Filesystem.FileExists(sQuoteFile)) then return false; endif;
+		return m_sQuotesLang;
+	endproc;
+
+	///Reads the lines ("lang<TAB>author<TAB>text") of one quote file in the quotes language.
+	///No line in that language: the "uk" lines; none of those either: all lines.
+	proc void ReadQuoteLines(string p_sFile, ref array string p_rasLines)
+		p_rasLines = 0;
+		if (!Filesystem.FileExists(p_sFile)) then return; endif;
+		var string sLang = GetQuotesLanguage();
+		var array string asUK, asAll;
 		var Filesystem.CFile xFile;
-		xFile.OpenRead(sQuoteFile);
-		var array string asLines;
+		xFile.OpenRead(p_sFile);
 		while (!xFile.EndOfFile()) do
-			asLines.AddEntry(xFile.GetLn());
+			var string sLine = xFile.GetLn();
+			sLine.TrimRight();
+			var int iTab = sLine.Find("\t");
+			if (iTab <= 0) then continue; endif;
+			var string sLineLang = sLine.Left(iTab);
+			if (sLineLang.GetLength() > 2) then
+				//UTF-8 BOM in front of the first line
+				sLineLang = sLineLang.Right(2);
+			endif;
+			if (sLineLang == sLang) then
+				p_rasLines.AddEntry(sLine);
+			endif;
+			if (sLineLang == "uk") then
+				asUK.AddEntry(sLine);
+			endif;
+			asAll.AddEntry(sLine);
 		endwhile;
 		xFile.Close();
-		if (asLines.NumEntries() <= 0) then return false; endif;
-		var int iRandom = Random.GetInt() % asLines.NumEntries();
-		var string sLine = asLines[iRandom];
-		sLine.Split(p_rasQuote,"\t",true);
+		var int i;
+		if (p_rasLines.NumEntries() <= 0) then
+			for (i = 0) cond (i < asUK.NumEntries()) iter (i++) do
+				p_rasLines.AddEntry(asUK[i]);
+			endfor;
+		endif;
+		if (p_rasLines.NumEntries() <= 0) then
+			for (i = 0) cond (i < asAll.NumEntries()) iter (i++) do
+				p_rasLines.AddEntry(asAll[i]);
+			endfor;
+		endif;
+	endproc;
+
+	export proc bool GetRandomQuote(ref array string p_rasQuote)
+		if (!m_bShowQuotes) then return false; endif;
+		var bool bCommunity;
+		if (m_iQuotes == 1) then
+			bCommunity = true;
+		elseif (m_iQuotes == 2) then
+			bCommunity = false;
+		else
+			bCommunity = (Random.GetInt() % 2) != 1;
+		endif;
+		var string sPath = CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/misc/";
+		if (bCommunity && !m_bQuotesCOMRead) then
+			ReadQuoteLines(sPath + "quotes_community.txt", m_asQuotesCOM);
+			m_bQuotesCOMRead = true;
+		elseif (!bCommunity && !m_bQuotesSEKRead) then
+			ReadQuoteLines(sPath + "quotes.txt", m_asQuotesSEK);
+			m_bQuotesSEKRead = true;
+		endif;
+		var int iCount;
+		if (bCommunity) then
+			iCount = m_asQuotesCOM.NumEntries();
+		else
+			iCount = m_asQuotesSEK.NumEntries();
+		endif;
+		if (iCount <= 0) then return false; endif;
+		var int iRandom = Random.GetInt() % iCount;
+		var string sLine;
+		if (bCommunity) then
+			sLine = m_asQuotesCOM[iRandom];
+		else
+			sLine = m_asQuotesSEK[iRandom];
+		endif;
+		sLine.Split(p_rasQuote, "\t", true);
+		if (p_rasQuote.NumEntries() == 2) then
+			//no author: the speaker is part of the text
+			p_rasQuote[0] = "";
+			return true;
+		endif;
 		if (p_rasQuote.NumEntries() != 3) then return false; endif;
 		p_rasQuote.DeleteEntry(0);
-		p_rasQuote[1].Delete(p_rasQuote[1].GetLength() - 2,2);
 		return true;
 	endproc;
 
