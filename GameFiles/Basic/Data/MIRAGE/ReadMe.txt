@@ -19,6 +19,7 @@ General:
  - Fixed a bug where the corpse vanishing effect worked correctly only at zero world coordinates
  - Fixed a bug that caused lobby settings to reset every time the map changed and other lobby bugs
  - Fixed issue when Buildup turrets wont detect enemy near its owner unit, even if the enemy very close to it and not attack enemy as result
+ - Fixed bug that were resetting GameSpeed to 1.0000 after Seqeunce end
  - Chat window has been increased and now uses multiline
  - Added chat player colors to the recipient selection dropdown menu (in match only)
  - Added multiplayer campaign and custom maps sorting in map list
