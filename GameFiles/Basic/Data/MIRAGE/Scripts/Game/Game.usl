@@ -44,9 +44,9 @@ class CGameInst inherit IEvtInterface
 	export static var bool	ms_bIsLoadingGame;
 	export static var bool	ms_bIsGameStarted;
 	var real				m_fCurGameSpeed;
-	var real				m_fGameSpeed;
 	var bool				m_bPermaLink;
 	var bool				m_bHost;
+	var bool				m_bSpeedInit;
 	var int					m_iAutosaveSuffix;
 
 	export constructor()
@@ -56,6 +56,7 @@ class CGameInst inherit IEvtInterface
 		m_bSpecial = false;
 		m_bLinkedCam = false;
 		m_bPermaLink = false;
+		m_bSpeedInit = true;
 		m_iPathCam = -1;
 		m_iLevel = (-1);
 		m_pxDesktop = CClientWrap.GetDesktop();
@@ -1062,7 +1063,7 @@ class CGameInst inherit IEvtInterface
 //		elseif(sCommand=="UPStart")then
 //			var ^CInGameScreen pxIngameScreen=CUIStateMgr.Get().GetInGameScreen();
 //			if(pxIngameScreen!=null)then
-//				pxIngameScreen^.StartUnpauseTimer(m_fGameSpeed);
+//				pxIngameScreen^.StartUnpauseTimer(m_fCurGameSpeed);
 //			endif;
 		elseif (sCommand == "Adminunpause") then
 			m_bPaused = false;
@@ -1944,7 +1945,6 @@ class CGameInst inherit IEvtInterface
 	proc void Evt_OnSequenceStart(string p_sSeqName)
 		if (m_bHost) then
 			CGameWrap.GameSpeedSet(1.0);
-			m_fCurGameSpeed = 1.0;
 		endif;
 		ms_bIsPlayingSequence = true;
 		CMirageClnMgr.Get().SetSequence(true);
@@ -1987,9 +1987,9 @@ class CGameInst inherit IEvtInterface
 			var string sPath = "GameOver\tCampaign\tWin";
 			CUIStateMgr.Get().SetState(CUIStateMgr.STATE_GAMEEND,sPath);
 		endif;
+		ResetTime();
 		ms_bIsPlayingSequence = false;
 		CMirageClnMgr.Get().SetSequence(false);
-		ResetTime();
 	endproc;
 
 	proc void Evt_OnUpdateQuest()
@@ -2038,9 +2038,12 @@ class CGameInst inherit IEvtInterface
 	endproc;
 
 	proc void Evt_OnGameSpeedSet(int p_iPlayerID,real p_fGameSpeed)
+		if (ms_bIsPlayingSequence) then return; endif;
+		if (!m_bSpeedInit && p_fGameSpeed == m_fCurGameSpeed) then return; endif;
 		var ^CInGameScreen pxIngameScreen = CUIStateMgr.Get().GetInGameScreen();
 		if (pxIngameScreen != null) then
-			m_fGameSpeed = p_fGameSpeed;
+			m_fCurGameSpeed = p_fGameSpeed;
+			m_bSpeedInit = false;
 			pxIngameScreen^.GetNewsTickerWindow()^.Print(CNewsTickerData.NTT_System,CLocalizer.Get().Translate("_NT_SpeedSet") + CLocalizer.Get().Translate("_NT_ACTOR_TEXT_SEPARATOR") + " " + p_fGameSpeed.ToString());
 		endif;
 	endproc;
@@ -2942,6 +2945,7 @@ class CGameInst inherit IEvtInterface
 	proc bool AccTime()
 		if (m_bPaused) then return false; endif;
 		CGameWrap.GameSpeedIncr();
+		m_fCurGameSpeed += 0.1f;
 		return true;
 	endproc;
 
@@ -2953,17 +2957,18 @@ class CGameInst inherit IEvtInterface
 	proc bool DecTime()
 		if (m_bPaused) then return false; endif;
 		CGameWrap.GameSpeedDecr();
+		m_fCurGameSpeed -= 0.1f;
 		return true;
 	endproc;
 
 	proc bool ResetTime()
 		if (!m_bHost) then return false; endif;
-		if (m_bPaused) then return false; endif;
+		if (m_bPaused&&!ms_bIsPlayingSequence) then return false; endif;
 		//Henry:HACK to set the defined speed at reset instead of 1.0x
 		var ^CLevelInfo pxLevelInfo = ^(CGameWrap.GetClient().GetLevelInfo());
 		if ((pxLevelInfo != null && pxLevelInfo^.IsMultiplayer()) || ms_bCampaignToo) then
-			CGameWrap.GameSpeedSet(ms_fDefSpeed);
-			m_fCurGameSpeed = ms_fDefSpeed;
+			if (m_fCurGameSpeed <= 0.0f) then m_fCurGameSpeed = ms_fDefSpeed; endif;
+			CGameWrap.GameSpeedSet(m_fCurGameSpeed);
 		else
 			CGameWrap.GameSpeedReset();
 			m_fCurGameSpeed = 1.0;
