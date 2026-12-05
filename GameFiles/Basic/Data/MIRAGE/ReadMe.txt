@@ -121,6 +121,7 @@ AI:
  - Fixed a bug that prevented Dragon Clan AI from lock picking gates.
  - Fixed a bug that prevented AI from attacking Dragon Clan minelayers.
  - Fixed a bug that allowed Dragon Clan AI to mining unbuilt buildings
+ - Fixed a bug that made AI sometimes build telescope tower ruins instead of normal telescope tower
  - Fixed a bug where AI units on an island would try to attack an enemy on another island, causing the units to remain on the shore.
  - You can ask AI player for help by writing "help" or "Help" in the dm or allies chat
  - AI players can read group chats from now on
