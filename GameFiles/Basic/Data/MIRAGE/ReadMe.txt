@@ -113,6 +113,7 @@ SEAS:
  - MGwalker from now on has build shortcut
  - Mobile suit 2 hidden passive abilities are from now on work correctly and requiring an upgrades to be invented in garage, similiar like for dragon clan archer multishot
  - Added reactor core for steelwork
+ - Added speed aura for warrior on level 3 and higher. Requires researching an upgrade in hospital
 
 AI:
  - Fixed a bug that prevented Norsemen AI from using corn fields.
