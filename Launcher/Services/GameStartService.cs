@@ -228,7 +228,7 @@ public sealed partial class GameStartService(
             _ = m_config.SetUseUslCpp(true);
             return false;
         }
-        _ = m_tools.StartPWKiller(PWKillerMode.User);
+        // The watcher opens the PWKiller window itself, once PWClient.exe runs.
         _ = m_tools.StartPWKiller(PWKillerMode.Watch);
         return true;
     }

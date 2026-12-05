@@ -21,6 +21,8 @@ public static class GameProcesses
     /// <summary>The processes a player has open while playing (PWServer can stay behind after a crash).</summary>
     public static IReadOnlyList<string> Clients { get; } = [Launcher, Client];
 
+    public static bool IsRunning(string p_Name) => IsAnyRunning([p_Name]);
+
     public static bool IsAnyRunning(IEnumerable<string> p_Names)
     {
         foreach (string name in p_Names)
