@@ -185,6 +185,20 @@ class CLoadScreen inherit CDialogWindow
 		return sResult;
 	endproc;
 
+	///MIRAGE: name color for the player table from the slot's color id (the same id as \{codc<id>} in the old text list).
+	///CLevelInfoClient.GetPlayerColor / GetPlayerColorID are not ready yet when the load screen is built,
+	///so the RGB values come from ACColors.txt ("light" colors, loaded by CUIStateMgr.InitHPColors).
+	proc color GetColorFromId(int p_iColor)
+		var color xColor = {{255,255,255,255}};
+		if (p_iColor < 0 || p_iColor >= 12) then return xColor; endif;
+		var int iR = p_iColor * 3, iG = (p_iColor * 3) + 1, iB = (p_iColor * 3) + 2;
+		xColor.SetRed(CUIStateMgr.Get().GetLightColorValue(iR));
+		xColor.SetGreen(CUIStateMgr.Get().GetLightColorValue(iG));
+		xColor.SetBlue(CUIStateMgr.Get().GetLightColorValue(iB));
+		xColor.SetAlpha(255);
+		return xColor;
+	endproc;
+
 	proc void PrepareMultiplayerData(^CLevelInfo p_pxLevelInfo, ^CMapInfoList.CMapInfo p_pxMapInfo, ref string p_rsImage, ref string p_rsTitle, ref string p_rsText, ref CBitmapPtr p_rpxPreviewPic)
 		var string sLevelName,sMapType,sDescription;
 		if (p_pxMapInfo != null) then
@@ -197,7 +211,6 @@ class CLoadScreen inherit CDialogWindow
 		if (p_pxLevelInfo != null) then
 			var ^CPropDB pxDB = ^(p_pxLevelInfo^.GetGenericData());
 
-			var int iNumPlayers = p_pxLevelInfo^.GetNumPlayers();
 			var ^CPropDB.CNode pxBaseNode = ^((p_pxLevelInfo^.GetGenericData())["Base"]);
 			if (pxBaseNode != null) then
 				if (sLevelName.IsEmpty()) then sLevelName = pxBaseNode^.GetValueS("LevelName"); endif;
@@ -210,10 +223,7 @@ class CLoadScreen inherit CDialogWindow
 				// description
 			sResultText += "\\{cogiw_1} " + CLocalizer.Get().Translate(sLevelName) + "\\{cp}\\{br}\\{cogiw_2}" + CLocalizer.Get().Translate(sDescription) + "\\{cp}\\{p}\\{p}";
 
-				// player list
-			if (iNumPlayers > 0) then
-				sResultText += "\\{ps10}";
-			endif;
+				// player list: a table above the description (CLoadInfoWindow.AddPlayer), so the name is centered on the icons
 			var CPlayerSlotID xSlotID;
 			for (xSlotID = CPlayerSlotID.First()) cond (xSlotID <= CPlayerSlotID.Last()) iter (xSlotID.Incr()) do
 				var ^CLevelInfo.CPlayerSlot pxSlot = ^(p_pxLevelInfo^.GetPlayerSlot(xSlotID));
@@ -231,15 +241,12 @@ class CLoadScreen inherit CDialogWindow
 					if (sName == "AI") then sName = "_UI_PlLiWind_Option_AI"; endif;
 					sName = CLocalizer.Get().Translate(sName);
 				endif;
-				var string sPlayer = sName;
 				var ^CGame pxGame = ^(CGameWrap.GetGame());
-				if (pxGame^.GetAttribInt("RandomColor") == 0) then
-					sPlayer = "\\{codc" + iColor.ToString() + "}" + sName + "\\{/cp}";
-				endif;
+				var bool bUseColor = (pxGame^.GetAttribInt("RandomColor") == 0);
 				if (pxGame^.GetAttribInt("ChooseHQ") == 1) then
-					sHQ = "\\{ii-1;layer hq_icon_" + (iStartLocation + 1).ToString() + "}";
+					sHQ = "hq_icon_" + (iStartLocation + 1).ToString();
 				endif;
-				sResultText += sHQ + "\\{io5}\\{ii-1;layer tribeicon_" + sTribe + "}" + sPlayer + "\\{/cp}\\{br}";
+				m_pxLevelInfoWindow^.AddPlayer(sHQ,"tribeicon_" + sTribe,sName,bUseColor,GetColorFromId(iColor));
 			endfor;
 
 				// write back results
@@ -262,7 +269,6 @@ class CLoadScreen inherit CDialogWindow
 		if (p_pxLevelInfo != null) then
 			var ^CPropDB pxDB = ^(p_pxLevelInfo^.GetGenericData());
 
-			var int iNumPlayers = p_pxLevelInfo^.GetNumPlayers();
 			var ^CPropDB.CNode pxBaseNode = ^((p_pxLevelInfo^.GetGenericData())["Base"]);
 			if (pxBaseNode != null) then
 				if (sLevelName.IsEmpty()) then sLevelName = pxBaseNode^.GetValueS("LevelName"); endif;
@@ -281,11 +287,8 @@ class CLoadScreen inherit CDialogWindow
 				sResultText += "\\{cogiw_1} " + CLocalizer.Get().Translate(sLevelName) + "\\{cp}\\{br}\\{cogiw_2}" + CLocalizer.Get().Translate(sDescription) + "\\{cp}\\{p}\\{p}";
 			endif;
 
-				// player list
+				// player list: a table above the description (CLoadInfoWindow.AddPlayer), so the name is centered on the icons
 			if (CMirageClnMgr.Get().IsCustomMapSetting(sLevelName,"LoadScreen/ShowPlayers")) then
-				if (iNumPlayers > 0) then
-					sResultText += "\\{ps10}";
-				endif;
 				var CPlayerSlotID xSlotID;
 				var int iSlotID = 0;
 				for (xSlotID = CPlayerSlotID.First()) cond (xSlotID <= CPlayerSlotID.Last()) iter (xSlotID.Incr()) do
@@ -306,15 +309,12 @@ class CLoadScreen inherit CDialogWindow
 					if (pxSlot^.IsAIPlayer() && sName == "AI") then sName = "_UI_PlLiWind_Option_AI"; endif;
 					sName = CLocalizer.Get().Translate(sName);
 //						if(pxSlot^.IsAIPlayer())then sName = sName + " [AI]"; endif;
-					var string sPlayer = sName;
 					var ^CGame pxGame = ^(CGameWrap.GetGame());
-					if (pxGame^.GetAttribInt("RandomColor") == 0 || CMirageClnMgr.Get().GetCustomMapPlayerSettingBool(sLevelName,iStartLocation,"Color")) then
-						sPlayer = "\\{codc" + iColor.ToString() + "}" + sName + "\\{/cp}";
-					endif;
+					var bool bUseColor = (pxGame^.GetAttribInt("RandomColor") == 0 || CMirageClnMgr.Get().GetCustomMapPlayerSettingBool(sLevelName,iStartLocation,"Color"));
 					if (pxGame^.GetAttribInt("ChooseHQ") == 1) then
-						sHQ = "\\{ii-1;layer hq_icon_" + (iStartLocation + 1).ToString() + "}";
+						sHQ = "hq_icon_" + (iStartLocation + 1).ToString();
 					endif;
-					sResultText += sHQ + "\\{io5}\\{ii-1;layer tribeicon_" + sTribe + "}" + sPlayer + "\\{/cp}\\{br}";
+					m_pxLevelInfoWindow^.AddPlayer(sHQ,"tribeicon_" + sTribe,sName,bUseColor,GetColorFromId(iColor));
 					iSlotID++;
 				endfor;
 			endif;
@@ -346,6 +346,7 @@ class CLoadScreen inherit CDialogWindow
 
 		var bool bIsCustomMap = false;
 		var int iGameType = pxLoadScreenInfo^.m_iGameType;
+		m_pxLevelInfoWindow^.ClearPlayers();
 
 		KLog.LogSpam("UI.LoadScreen","" + pxLoadScreenInfo^.ToString());
 		//Getting new MapName because pxLoadScreenInfo^.m_sLevelName without spaces and with all letters are small
@@ -486,7 +487,7 @@ class CLoadScreen inherit CDialogWindow
 			var bool bIsMultiplayer;
 			PrepareInfoData(bIsMultiplayer,sImage,sTitle,sText,sAudio,pxPreviewPic);
 
-			m_pxLevelInfoWindow^.SetVisible(!sText.IsEmpty());
+			m_pxLevelInfoWindow^.SetVisible(!sText.IsEmpty() || m_pxLevelInfoWindow^.HasPlayers());
 			m_pxLevelInfoWindow^.SetCaption(sTitle);
 			m_pxLevelInfoWindow^.SetText(sText);
 			if (pxPreviewPic.IsNotNull()) then
@@ -520,7 +521,7 @@ class CLoadScreen inherit CDialogWindow
 			var bool bIsMultiplayer;
 			PrepareInfoData(bIsMultiplayer,sImage,sTitle,sText,sAudio,pxPreviewPic);
 
-			m_pxLevelInfoWindow^.SetVisible(!sText.IsEmpty());
+			m_pxLevelInfoWindow^.SetVisible(!sText.IsEmpty() || m_pxLevelInfoWindow^.HasPlayers());
 			m_pxLevelInfoWindow^.SetCaption(sTitle);
 			m_pxLevelInfoWindow^.SetText(sText);
 			if (pxPreviewPic.IsNotNull()) then
@@ -819,6 +820,18 @@ class CLoadInfoWindow inherit CFrameWindow
 	var ^CStaticCtrlEx	m_pxPicBackground;
 	var bool			m_bIsMPLayout;
 
+	// player table (AddPlayer): one row per player, columns HQ number, tribe icon, name
+	var array ^CStaticCtrlEx	m_apxPlayerHQ;		// null if the game has no HQ choice
+	var array ^CStaticCtrlEx	m_apxPlayerTribe;
+	var array ^CStaticCtrlEx	m_apxPlayerName;
+	var int						m_iPlayerHQWidth;		// widest HQ icon (0: no HQ column)
+	var int						m_iPlayerTribeWidth;	// widest tribe icon
+	var int						m_iPlayerRowHeight;		// highest icon
+
+	const int	PLAYER_ROW_GAP = 4;		// space between two rows (* UI scale)
+	const int	PLAYER_COL_GAP = 5;		// space between two columns (* UI scale), was \\{io5}
+	const int	PLAYER_TABLE_GAP = 10;	// space between table and description (* UI scale), was \\{ps10}
+
 	const string	HIDEPREVIEW = "LoadScreen/HidePreviewImage";
 
 	export constructor()
@@ -845,19 +858,107 @@ class CLoadInfoWindow inherit CFrameWindow
 		var int iWidth = GetFrameWidth();
 		var int iHeight = GetFrameHeight();
 
+		var int iTop = 0;
+		var int iBottom = 20 * CGameInst.ms_iUIScaleFactor;
 		if (m_bIsMPLayout) then
 			var int iOffset = ((iWidth - 232 * CGameInst.ms_iUIScaleFactor) / 2);
 			m_pxPicBackground^.SetPos(iOffset,0);
 			m_pxPicForeground^.SetPos(iOffset,0);
-
-			m_pxTextbox^.SetPos(0,252 * CGameInst.ms_iUIScaleFactor);
-			m_pxTextbox^.SetSize(iWidth,iHeight - 252 * CGameInst.ms_iUIScaleFactor);
-		else
-			m_pxTextbox^.SetPos(0,0);
-			m_pxTextbox^.SetSize(iWidth,iHeight - 20 * CGameInst.ms_iUIScaleFactor);
+			iTop = 252 * CGameInst.ms_iUIScaleFactor;
+			iBottom = 0;
 		endif;
 
+		iTop = LayoutPlayers(iTop,iWidth);
+		m_pxTextbox^.SetPos(0,iTop);
+		m_pxTextbox^.SetSize(iWidth,Math.Max(0,iHeight - iTop - iBottom));
+
 		return true;
+	endproc;
+
+	///places the player table at p_iTop; returns where the description starts
+	proc int LayoutPlayers(int p_iTop, int p_iWidth)
+		var int iCount = m_apxPlayerName.NumEntries();
+		if (iCount <= 0) then return p_iTop; endif;
+		var int iScale = CGameInst.ms_iUIScaleFactor;
+		var int iTribeX = 0;
+		if (m_iPlayerHQWidth > 0) then iTribeX = m_iPlayerHQWidth + PLAYER_COL_GAP * iScale; endif;
+		var int iNameX = iTribeX + m_iPlayerTribeWidth + PLAYER_COL_GAP * iScale;
+		var int iY = p_iTop;
+		var int i;
+		for (i = 0) cond (i < iCount) iter (i++) do
+			// icons centered in their cell, name centered on the row (TAV_Center)
+			if (m_apxPlayerHQ[i] != null) then
+				m_apxPlayerHQ[i]^.SetPos((m_iPlayerHQWidth - m_apxPlayerHQ[i]^.GetWidth()) / 2,iY + (m_iPlayerRowHeight - m_apxPlayerHQ[i]^.GetHeight()) / 2);
+			endif;
+			m_apxPlayerTribe[i]^.SetPos(iTribeX + (m_iPlayerTribeWidth - m_apxPlayerTribe[i]^.GetWidth()) / 2,iY + (m_iPlayerRowHeight - m_apxPlayerTribe[i]^.GetHeight()) / 2);
+			m_apxPlayerName[i]^.SetPos(iNameX,iY);
+			m_apxPlayerName[i]^.SetSize(Math.Max(1,p_iWidth - iNameX),m_iPlayerRowHeight);
+			iY += m_iPlayerRowHeight + PLAYER_ROW_GAP * iScale;
+		endfor;
+		return iY - PLAYER_ROW_GAP * iScale + PLAYER_TABLE_GAP * iScale;
+	endproc;
+
+	///a picture from UI/All_def.txt (level -1) as a control of its own size; null if the layer doesn't exist
+	proc ^CStaticCtrlEx NewIcon(string p_sLayer)
+		if (p_sLayer.IsEmpty()) then return null; endif;
+		var ^CCardBitmap pxBmp = CGameInst.GetBitmapMgr().GetBlendBitmap("-1, layer " + p_sLayer);
+		if (pxBmp == null) then return null; endif;
+		var CBitmapPtr pxBitmap = pxBmp^.GetBitmap();
+		if (pxBitmap.IsNull()) then return null; endif;
+		var ^CStaticCtrlEx pxIcon = new CStaticCtrlEx;
+		pxIcon^.SetSize(pxBitmap.GetBitmap()^.GetWidth(),pxBitmap.GetBitmap()^.GetHeight());
+		pxIcon^.SetBitmap(pxBitmap);
+		AddChild(pxIcon);
+		return pxIcon;
+	endproc;
+
+	export proc void ClearPlayers()
+		var int i;
+		for (i = 0) cond (i < m_apxPlayerName.NumEntries()) iter (i++) do
+			if (m_apxPlayerHQ[i] != null) then m_apxPlayerHQ[i]^.Destroy(); endif;
+			if (m_apxPlayerTribe[i] != null) then m_apxPlayerTribe[i]^.Destroy(); endif;
+			if (m_apxPlayerName[i] != null) then m_apxPlayerName[i]^.Destroy(); endif;
+		endfor;
+		m_apxPlayerHQ = 0;
+		m_apxPlayerTribe = 0;
+		m_apxPlayerName = 0;
+		m_iPlayerHQWidth = 0;
+		m_iPlayerTribeWidth = 0;
+		m_iPlayerRowHeight = 0;
+		OnResize();
+	endproc;
+
+	export proc bool HasPlayers()
+		return m_apxPlayerName.NumEntries() > 0;
+	endproc;
+
+	///one table row: p_sHQLayer / p_sTribeLayer are All_def.txt layers (p_sHQLayer empty: no HQ icon), p_xColor is used if p_bUseColor
+	export proc void AddPlayer(string p_sHQLayer, string p_sTribeLayer, string p_sName, bool p_bUseColor, color p_xColor)
+		var ^CStaticCtrlEx pxHQ = NewIcon(p_sHQLayer);
+		var ^CStaticCtrlEx pxTribe = NewIcon(p_sTribeLayer);
+		if (pxTribe == null) then
+			pxTribe = new CStaticCtrlEx;	// unknown tribe: empty cell
+			pxTribe^.SetSize(1,1);
+			AddChild(pxTribe);
+		endif;
+		var ^CStaticCtrlEx pxName = new CStaticCtrlEx;
+		pxName^.SetTextAlign(CStaticCtrlEx.TAH_Left.ToInt(),CStaticCtrlEx.TAV_Center.ToInt());
+		if (p_bUseColor) then
+			pxName^.SetTextColor(p_xColor);
+		endif;
+		pxName^.SetText(p_sName);
+		AddChild(pxName);
+
+		if (pxHQ != null) then
+			m_iPlayerHQWidth = Math.Max(m_iPlayerHQWidth,pxHQ^.GetWidth());
+			m_iPlayerRowHeight = Math.Max(m_iPlayerRowHeight,pxHQ^.GetHeight());
+		endif;
+		m_iPlayerTribeWidth = Math.Max(m_iPlayerTribeWidth,pxTribe^.GetWidth());
+		m_iPlayerRowHeight = Math.Max(m_iPlayerRowHeight,pxTribe^.GetHeight());
+		m_apxPlayerHQ.AddEntry(pxHQ);
+		m_apxPlayerTribe.AddEntry(pxTribe);
+		m_apxPlayerName.AddEntry(pxName);
+		OnResize();
 	endproc;
 
 	proc void SetBackgroundPic(string p_sImage)
