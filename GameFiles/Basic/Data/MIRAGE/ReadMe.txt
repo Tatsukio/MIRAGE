@@ -100,7 +100,7 @@ Norsemen:
  - Stone guardian from now on has build shortcut
 
 SEAS:
- - New animation added: jail buildup
+ - New animations added: jail buildup, lab buildup, big tent buildup
  - Jail model now has all the necessary links and selection volume
  - New models added: rally point and harbour rally point
  - New buildings textures for jungle setting added
