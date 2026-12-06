@@ -43,6 +43,7 @@ General:
  - Added missing text lines in localization files. Translated untranslated English text to Locale language, fixed bugs
  - Added mising Help text files, translated English text to Locale languages, fixed links in Help files
  - The interval for audio messages about resources has been increased to 60 seconds
+ - Stats decreasing auras from now on work on world animals
  - Added skull cost and resource gain displaying in trade buildings UI
  - Translations for all quotes added
 

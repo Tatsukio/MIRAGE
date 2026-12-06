@@ -529,6 +529,11 @@ class CRegionSink inherit CEvtSink
 	export var procref<bool, CObjHndl>	m_xOnObjRem;
 	export var procref<bool>			m_xOnChange;
 	var CObjList						m_xObjects;
+	var bool						m_bWorldAnimalRule;
+	var CObjList					m_xWorldAnimals;		// world animals in the region
+	var CObjList					m_xHostileWorldAnimals;	// those of them that were hostile at the last check
+	static var array ^CRegionSink	ms_apxWorldAnimalSinks;	// sinks with m_bWorldAnimalRule and world animals inside
+	static var CGameTime			ms_xLastWorldAnimalCheck;
 
 	//don't export this, because of sink destructor unsubscribe safety!!!
 	var ^CRegion	m_pxRegion;
@@ -538,6 +543,7 @@ class CRegionSink inherit CEvtSink
 
 	export destructor()
 		DeleteRegion();
+		UnregisterWorldAnimals();
 	enddestructor;
 
 	export proc bool HasRegion()
@@ -599,6 +605,9 @@ class CRegionSink inherit CEvtSink
 			RemAll();
 		endif;
 		m_xObjects.Clear();
+		m_xWorldAnimals.Clear();
+		m_xHostileWorldAnimals.Clear();
+		UnregisterWorldAnimals();
 	endproc;
 
 	export proc void AddAll()
@@ -611,6 +620,14 @@ class CRegionSink inherit CEvtSink
 
 	proc bool AddObj(CObjHndl p_xObj)
 		if (m_xObjects.BinaryInclude(p_xObj) < 0) then return false; endif;
+		var ^CFightingObj pxWA = GetWorldAnimal(p_xObj);
+		if (pxWA != null) then
+			m_xWorldAnimals.Include(p_xObj);
+			if (pxWA^.IsHostileWorldAnimal()) then
+				m_xHostileWorldAnimals.Include(p_xObj);
+			endif;
+			RegisterWorldAnimals();
+		endif;
 		if (!m_xOnObjAdd.IsNull()) then
 			m_xOnObjAdd.Call(p_xObj);
 		endif;
@@ -619,6 +636,11 @@ class CRegionSink inherit CEvtSink
 
 	proc bool RemObj(CObjHndl p_xObj)
 		if (m_xObjects.BinaryExclude(p_xObj) < 0) then return false; endif;
+		if (m_xWorldAnimals.FindEntry(p_xObj) != -1) then
+			m_xWorldAnimals.RemEntry(p_xObj);
+			m_xHostileWorldAnimals.RemEntry(p_xObj);
+			if (m_xWorldAnimals.NumEntries() <= 0) then UnregisterWorldAnimals(); endif;
+		endif;
 		if (!m_xOnObjRem.IsNull()) then
 			m_xOnObjRem.Call(p_xObj);
 		endif;
@@ -645,6 +667,73 @@ class CRegionSink inherit CEvtSink
 
 	export proc CObjList GetObjects();
 		return m_xObjects;
+	endproc;
+
+	static proc ^CFightingObj GetWorldAnimal(CObjHndl p_xObj)
+		var ^CFightingObj pxFO = cast<CFightingObj>(p_xObj.GetObj());
+		if (pxFO == null || pxFO^.GetOwner() != -1 || pxFO^.GetType() != "ANML") then return null; endif;
+		return pxFO;
+	endproc;
+
+	export proc void UseWorldAnimalRule()
+		if (m_bWorldAnimalRule) then return; endif;
+		m_bWorldAnimalRule = true;
+		RegisterWorldAnimals();
+	endproc;
+
+	proc void RegisterWorldAnimals()
+		if (!m_bWorldAnimalRule || m_xWorldAnimals.NumEntries() <= 0) then return; endif;
+		if (ms_apxWorldAnimalSinks.FindEntry(this) == -1) then
+			ms_apxWorldAnimalSinks.AddEntry(this);
+		endif;
+	endproc;
+
+	proc void UnregisterWorldAnimals()
+		var int iIdx = ms_apxWorldAnimalSinks.FindEntry(this);
+		if (iIdx != -1) then
+			ms_apxWorldAnimalSinks.DeleteEntry(iIdx);
+		endif;
+	endproc;
+
+	proc void CheckWorldAnimals()
+		var CObjList xList = m_xWorldAnimals;
+		var int i, iC = xList.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var CObjHndl xObj = xList[i];
+			if (m_xWorldAnimals.FindEntry(xObj) == -1) then continue; endif;
+			var ^CFightingObj pxWA = GetWorldAnimal(xObj);
+			if (pxWA == null) then
+				m_xWorldAnimals.RemEntry(xObj);
+				m_xHostileWorldAnimals.RemEntry(xObj);
+				continue;
+			endif;
+			var bool bHostile = pxWA^.IsHostileWorldAnimal();
+			var bool bWasHostile = m_xHostileWorldAnimals.FindEntry(xObj) != -1;
+			if (bHostile == bWasHostile) then continue; endif;
+			if (bHostile) then
+				m_xHostileWorldAnimals.Include(xObj);
+				if (!m_xOnObjAdd.IsNull()) then m_xOnObjAdd.Call(xObj); endif;
+			else
+				m_xHostileWorldAnimals.RemEntry(xObj);
+				if (!m_xOnObjRem.IsNull()) then m_xOnObjRem.Call(xObj); endif;
+			endif;
+		endfor;
+		if (m_xWorldAnimals.NumEntries() <= 0) then UnregisterWorldAnimals(); endif;
+	endproc;
+
+	export static proc void CheckAllWorldAnimals()
+		if (ms_apxWorldAnimalSinks.NumEntries() <= 0) then return; endif;
+		var CGameTime xNow = CTimeMgr.Get().GetTime();
+		var CGameTimeSpan xDT = xNow - ms_xLastWorldAnimalCheck;
+		var real fDT = xDT.GetSecondsF();
+		if (fDT >= 0.0f && fDT < 1.0f) then return; endif;
+		ms_xLastWorldAnimalCheck = xNow;
+		var array ^CRegionSink apxSinks = ms_apxWorldAnimalSinks;
+		var int i, iC = apxSinks.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (ms_apxWorldAnimalSinks.FindEntry(apxSinks[i]) == -1) then continue; endif;
+			apxSinks[i]^.CheckWorldAnimals();
+		endfor;
 	endproc;
 
 endclass;
