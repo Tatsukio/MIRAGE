@@ -84,16 +84,22 @@ public sealed class DiscordService(ILog p_Log) : IDisposable
     {
         RichPresence presence = new()
         {
+            // Activity fields of the current Rich Presence specification (DiscordRichPresence 1.6): type, the line in the
+            // member list (the game's name, as before) and links on the pictures.
+            Type = ActivityType.Playing,
+            StatusDisplay = StatusDisplayType.Name,
             Details = NullIfEmpty(p_Data.Details),
             State = NullIfEmpty(p_Data.State),
             Assets = new Assets
             {
                 LargeImageKey = p_Data.LargeImage.Key,
                 LargeImageText = NullIfEmpty(p_Data.LargeImage.Text),
+                LargeImageUrl = NullIfEmpty(p_Data.LargeImage.Url),
                 SmallImageKey = p_Data.SmallImage?.Key,
                 SmallImageText = NullIfEmpty(p_Data.SmallImage?.Text),
+                SmallImageUrl = NullIfEmpty(p_Data.SmallImage?.Url),
             },
-            Timestamps = new Timestamps { Start = s_startTime },
+            Timestamps = new Timestamps { Start = p_Data.StartUtc ?? s_startTime },
         };
         if (p_Data.Party is not null)
         {

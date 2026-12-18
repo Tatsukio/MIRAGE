@@ -8,6 +8,9 @@ namespace ParaWorldStatus.Services;
 /// <summary>Turns the game state into what Discord shows. No Discord types here, so it can be tested.</summary>
 public sealed class PresenceBuilder(MapCatalog p_Maps, string p_PartyId)
 {
+    public const string MirageUrl = "https://www.moddb.com/mods/paraworld-mirage";
+    public const string BaseGameUrl = "https://para-welt.com/";
+
     /// <summary>Discord's limit for texts, keys and secrets, in UTF-8 bytes (DiscordRPC throws above it).</summary>
     public const int MaxTextBytes = 128;
 
@@ -16,11 +19,16 @@ public sealed class PresenceBuilder(MapCatalog p_Maps, string p_PartyId)
     private static readonly PresenceButton[] s_buttons =
     [
         new("Visit ParaWelt", "https://para-welt.com/"),
-        new("Download MIRAGE mod", "https://www.moddb.com/mods/paraworld-mirage"),
+        new("Download MIRAGE mod", MirageUrl),
     ];
 
     private readonly MapCatalog m_maps = p_Maps;
     private readonly string m_partyId = p_PartyId;
+    private string m_playKey = string.Empty;
+    private DateTime? m_playStart;
+
+    /// <summary>The clock for the elapsed time (tests set it).</summary>
+    public Func<DateTime> UtcNow { get; set; } = static () => DateTime.UtcNow;
 
     /// <summary>A new random party id (32 characters) for one run of the program.</summary>
     public static string NewPartyId() => Guid.NewGuid().ToString("N");
@@ -29,11 +37,33 @@ public sealed class PresenceBuilder(MapCatalog p_Maps, string p_PartyId)
     public static PresenceData Starting() => new()
     {
         Details = "Loading...",
-        LargeImage = new PresenceImage("mod_basegame", "ParaWorld"),
+        LargeImage = new PresenceImage("mod_basegame", "ParaWorld", BaseGameUrl),
         Buttons = s_buttons,
     };
 
     public PresenceData Build(GameState? p_State)
+    {
+        PresenceData presence = BuildCore(p_State);
+        return presence with { StartUtc = GetPlayStart(p_State) };
+    }
+
+    /// <summary>
+    /// The elapsed time counts from the start of the current game (map and mode stay the same while playing, the lobby
+    /// does not count); outside a game it counts from the start of ParaWorldStatus (null).
+    /// </summary>
+    private DateTime? GetPlayStart(GameState? p_State)
+    {
+        bool playing = (p_State is not null) && (p_State.StateType == GameState.FullType) && (p_State.Additional != "Lobby");
+        string key = playing ? (p_State!.Details + "|" + p_State.MapFile + "|" + p_State.GameMode) : string.Empty;
+        if (key != m_playKey)
+        {
+            m_playKey = key;
+            m_playStart = playing ? UtcNow() : null;
+        }
+        return m_playStart;
+    }
+
+    private PresenceData BuildCore(GameState? p_State)
     {
         if (p_State is null)
         {
@@ -137,13 +167,14 @@ public sealed class PresenceBuilder(MapCatalog p_Maps, string p_PartyId)
         {
             return new PresenceImage("state_editor", Limit(mods));
         }
-        string key = mods.Contains("MIRAGE", StringComparison.Ordinal) ? "mod_mirage" : "mod_basegame";
+        bool mirage = mods.Contains("MIRAGE", StringComparison.Ordinal);
+        string key = mirage ? "mod_mirage" : "mod_basegame";
         string text = mods;
         if (!string.IsNullOrEmpty(p_Additional) && (p_Additional != "Lobby"))
         {
             key = "game_paused";
             text = "Paused: " + p_Additional;
         }
-        return new PresenceImage(key, Limit(text));
+        return new PresenceImage(key, Limit(text), mirage ? MirageUrl : BaseGameUrl);
     }
 }
