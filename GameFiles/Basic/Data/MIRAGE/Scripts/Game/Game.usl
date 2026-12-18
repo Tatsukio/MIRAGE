@@ -1145,6 +1145,7 @@ class CGameInst inherit IEvtInterface
 			pxInGameScreen^.GetDlgSceneMgr()^.Tick();
 		endif;
 		CUIStateMgr.Get().OnTick();
+		CSailAnimator.Get().Tick();	//MIRAGE: ship sails (events 48 / 49)
 		if (m_iRangeMarkerSeconds != 0) then
 			CMainController.Get().GetRangeMgr().TimeToDeleteRangeMarker(m_iRangeMarkerSeconds);
 		endif;
@@ -1439,6 +1440,10 @@ class CGameInst inherit IEvtInterface
 			CMainController.Get().GetCameraCtrl().ShakeCameraTheGundlachStyle(4.0f, 50, 60.0f, p_pxTarget^.GetPos(), 100.0f);
 		elseif (p_iID == 46 || p_iID == 47) then //MIRAGE: flyers (server CFlyerCtrl.SetOverlay): 46 = "fly" overlay on, 47 = off
 			SetFlyOverlay(p_pxTarget, p_iID == 46);
+		elseif (p_iID == 48 || p_iID == 49) then //MIRAGE: ships (server CTransportObj.UpdateSails): 48 = idle (sail_up), 49 = moving (sail_down)
+			CSailAnimator.Get().Start(p_pxTarget, p_iID == 49);
+		elseif (p_iID == 50) then //MIRAGE: ship's first idle tick: sail_up's last frame at once
+			CSailAnimator.Get().SetIdlePose(p_pxTarget);
 		endif;
 	endproc;
 
@@ -3599,6 +3604,141 @@ class CCursorMgr
 		endif;
 		//L CGameWrap.LogSpam("CursorMgr","Cursor index:"+iIndex.ToString());
 		return m_aiCursorIndex[iIndex];
+	endproc;
+
+endclass;
+
+//MIRAGE: ship sails (server CTransportObj.UpdateSails sends generic SC event 49 when the ship leaves idle -> sail_down,
+//48 after 1 s idle -> sail_up). The model's own animations show the idle pose. sail_down goes from that pose to the
+//moving pose, sail_up back (the first frame of each is the last frame of the other in all ship models).
+//50 (first idle tick of a new / loaded ship) shows sail_up's last frame at once, because the models' own idle poses differ.
+//The sails are a blend overlay over the ship's own animation (standanim, walk ...), so moving is never blocked.
+//The overlay shows ONE still frame (AM_Still, start = end frame); Tick() steps that frame at SAIL_FPS, so the speed is
+//the same as the animation in the model (25 fps) and doesn't depend on how the engine plays blend overlays.
+//The last frame of each animation stays (weight 1): sail_down's while moving, sail_up's while idle.
+class CSailAnimator
+
+	const int	SAIL_OVERLAY_ID = 4848;
+	const real	SAIL_FPS = 25.0f;			// frames per second of the GSF animations
+
+	static var ^CSailAnimator	ms_pxInst;
+	var array CClntHndl			m_axObj;
+	var array bool				m_abDown;
+	var array CGameTime			m_axStart;
+	var array int				m_aiFrames;
+	var array int				m_aiLastFrame;
+
+	export static proc ref CSailAnimator Get()
+		if (ms_pxInst == null) then
+			ms_pxInst = new CSailAnimator;
+		endif;
+		return ms_pxInst^;
+	endproc;
+
+	///frames of sail_down / sail_up of a ship model (from the GSF files); 21 for unknown models
+	proc int GetFrames(string p_sClass, bool p_bDown)
+		var string sC = p_sClass;
+		if (sC.Left(3) == "hs_") then sC = "hu_" + sC.Mid(3); endif;
+		if (sC == "hu_dragon_boat") then
+			if (p_bDown) then return 16; endif;
+			return 21;
+		elseif (sC == "hu_fishing_boat") then
+			if (p_bDown) then return 18; endif;
+			return 23;
+		elseif (sC == "hu_ram_ship") then
+			if (p_bDown) then return 16; endif;
+			return 41;
+		elseif (sC == "ninigi_corsair") then
+			return 28;
+		endif;
+		return 21;
+	endproc;
+
+	export proc void Start(^CObj p_pxObj, bool p_bDown)
+		if (p_pxObj == null) then return; endif;
+		var CClntHndl xObj = p_pxObj^.GetHandle();
+		var int i = m_axObj.FindEntry(xObj);
+		if (i == -1) then
+			i = m_axObj.AddEntry(xObj);
+			m_abDown.AddEntry(p_bDown);
+			m_axStart.AddEntry(CTimeMgr.Get().GetTime());
+			m_aiFrames.AddEntry(0);
+			m_aiLastFrame.AddEntry(-1);
+		endif;
+		m_abDown[i] = p_bDown;
+		m_axStart[i] = CTimeMgr.Get().GetTime();
+		m_aiFrames[i] = GetFrames(p_pxObj^.GetClassName(), p_bDown);
+		m_aiLastFrame[i] = -1;
+		Tick();
+	endproc;
+
+	///sail_up's last frame at once (server: first idle tick of a new / loaded ship)
+	export proc void SetIdlePose(^CObj p_pxObj)
+		if (p_pxObj == null) then return; endif;
+		var int i = m_axObj.FindEntry(p_pxObj^.GetHandle());
+		if (i != -1) then
+			m_axObj.DeleteEntry(i);
+			m_abDown.DeleteEntry(i);
+			m_axStart.DeleteEntry(i);
+			m_aiFrames.DeleteEntry(i);
+			m_aiLastFrame.DeleteEntry(i);
+		endif;
+		SetFrame(p_pxObj, false, Math.Max(GetFrames(p_pxObj^.GetClassName(), false) - 1, 0), CTimeMgr.Get().GetTime());
+	endproc;
+
+	export proc void Tick()
+		var int iC = m_axObj.NumEntries();
+		if (iC <= 0) then return; endif;
+		var CGameTime xNow = CTimeMgr.Get().GetTime();
+		var int i;
+		for (i = 0) cond (i < iC) iter (i++) do
+			var ^CObj pxObj = m_axObj[i].GetObj();
+			var bool bDone = (pxObj == null);
+			if (!bDone) then
+				var int iFrame = ((xNow - m_axStart[i]).GetSecondsF() * SAIL_FPS).ToInt();
+				var int iLast = Math.Max(m_aiFrames[i] - 1, 0);
+				if (iFrame >= iLast) then
+					iFrame = iLast;
+					bDone = true;
+				endif;
+				if (iFrame < 0) then iFrame = 0; endif;
+				if (iFrame != m_aiLastFrame[i] || bDone) then
+					m_aiLastFrame[i] = iFrame;
+					SetFrame(pxObj, m_abDown[i], iFrame, xNow);
+				endif;
+			endif;
+			if (bDone) then
+				m_axObj.DeleteEntry(i);
+				m_abDown.DeleteEntry(i);
+				m_axStart.DeleteEntry(i);
+				m_aiFrames.DeleteEntry(i);
+				m_aiLastFrame.DeleteEntry(i);
+				i--;
+				iC--;
+			endif;
+		endfor;
+	endproc;
+
+	///one still frame of sail_down / sail_up at full weight; it stays until the next frame / animation replaces it
+	proc void SetFrame(^CObj p_pxObj, bool p_bDown, int p_iFrame, CGameTime p_xNow)
+		var CObj.CBlendAnimDesc xD;
+		if (p_bDown) then
+			xD.m_sAnim = "sail_down";
+		else
+			xD.m_sAnim = "sail_up";
+		endif;
+		xD.m_iUniqueID = SAIL_OVERLAY_ID;
+		xD.m_iStartFrame = p_iFrame;
+		xD.m_iEndFrame = p_iFrame;
+		xD.m_dwAnimMode = CObj.CBlendAnimDesc.AM_Still;
+		var CObj.CBlendAnimDesc.CKey xKey;
+		xKey.m_xTime = p_xNow;
+		xKey.m_fWeight = 1.0f;
+		xD.AddKey(xKey);
+		xKey.m_xTime = p_xNow + (CGameTimeSpan.OneSecond() * 36000.0f);
+		xKey.m_fWeight = 1.0f;
+		xD.AddKey(xKey);
+		p_pxObj^.SetBlendAnim(xD);
 	endproc;
 
 endclass;

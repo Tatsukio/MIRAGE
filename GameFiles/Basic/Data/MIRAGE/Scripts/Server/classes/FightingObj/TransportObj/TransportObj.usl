@@ -66,6 +66,7 @@ class CTransportObj inherit CFightingObj
 	var CGameTime	m_xIdleStartTime;
 	var int			m_iIdleTimer;
 	var string		m_sLastTask;
+	var int			m_iSails;		//MIRAGE: ships' sails (not saved), see UpdateSails
 
 	// Various new stuff
 	var bool		m_bOldDisembark;
@@ -548,7 +549,48 @@ class CTransportObj inherit CFightingObj
 		super.OnIdleEnter(p_pxFrom, p_pxTo);
 	endproc;
 
+	//MIRAGE: ships with "sail_down" / "sail_up" animations. The model's own animations show the idle pose. When a ship leaves
+	//idle it plays sail_down (then the last frame stays while it moves); after SAILS_IDLE_DELAY seconds in idle it plays
+	//sail_up (back to the idle pose). The animations are a blend overlay on the clients (Game.usl CSailAnimator, generic SC
+	//events SAILS_IDLE_EVENT / SAILS_MOVE_EVENT), so they never block movement or other animations.
+	//The models' own idle poses differ (some show sail_up's last frame, some sail_down's), so on the first idle tick
+	//(a new ship, or after loading a savegame) SAILS_IDLE_POSE_EVENT sets sail_up's last frame at once, without playing it.
+	const real	SAILS_IDLE_DELAY = 1.0f;
+	const int	SAILS_IDLE_EVENT = 48;		// clients play sail_up
+	const int	SAILS_MOVE_EVENT = 49;		// clients play sail_down
+	const int	SAILS_IDLE_POSE_EVENT = 50;	// clients show sail_up's last frame
+
+	///m_iSails: 0 = nothing sent yet (new ship / loaded), 1 = idle sent, 2 = moving sent, -1 = no sail animations
+	proc void UpdateSails(bool p_bIdle)
+		if (m_iSails == -1) then return; endif;
+		if (m_iSails == 0 && (GetType() != "SHIP" || !HasAnim("sail_down") || !HasAnim("sail_up"))) then
+			m_iSails = -1;
+			return;
+		endif;
+		if (p_bIdle) then
+			if (m_iSails == 1) then return; endif;	// already in the idle pose
+			if (m_iSails == 0) then
+				InvokeGenericSCEvent(SAILS_IDLE_POSE_EVENT, 1.0f);
+			else
+				InvokeGenericSCEvent(SAILS_IDLE_EVENT, 1.0f);
+			endif;
+			m_iSails = 1;
+		else
+			if (m_iSails == 2) then return; endif;	// already in the moving pose
+			m_iSails = 2;
+			InvokeGenericSCEvent(SAILS_MOVE_EVENT, 1.0f);
+		endif;
+	endproc;
+
+	export proc void OnIdleLeave(^CState p_pxFrom, ^CState p_pxTo)
+		UpdateSails(false);	//MIRAGE
+		super.OnIdleLeave(p_pxFrom, p_pxTo);
+	endproc;
+
 	export proc void OnIdleTick(int p_iTime)
+		if (m_iSails == 0 || (m_iSails == 2 && (CTimeMgr.Get().GetTime() - m_xIdleStartTime).GetSecondsF() >= SAILS_IDLE_DELAY)) then
+			UpdateSails(true);	//MIRAGE
+		endif;
 		if (m_iIdleTimer == -1) then
 			//init state
 			if (m_sLastTask == "Fight") then
