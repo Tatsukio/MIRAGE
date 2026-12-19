@@ -8,6 +8,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Text.Json;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -97,13 +98,19 @@ public partial class App : Application
             m_http = WebhookSender.CreateClient();
             WebhookSender sender = new(m_http, webhook, log);
             MatchReporter reporter = new();
+            DiscordAppAssets assets = new(m_http, log);
             string version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "?";
             watcher.StateChanged += p_State =>
             {
                 if (reporter.OnState(p_State))
                 {
                     log.Info($"Match started ({p_State.Humans} humans, {p_State.Players.Count} players): sending the match webhook.");
-                    _ = sender.SendAsync(MatchMessage.BuildJson(p_State, maps, DateTime.UtcNow, version));
+                    DateTime startUtc = DateTime.UtcNow;
+                    _ = Task.Run(async () =>
+                    {
+                        string? image = MatchMessage.GetMapImageUrl(await assets.GetAsync().ConfigureAwait(false), maps, p_State);
+                        _ = await sender.SendAsync(MatchMessage.BuildJson(p_State, maps, startUtc, version, image)).ConfigureAwait(false);
+                    });
                 }
             };
         }

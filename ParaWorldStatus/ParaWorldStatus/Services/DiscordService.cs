@@ -11,7 +11,7 @@ namespace ParaWorldStatus.Services;
 public sealed class DiscordService(ILog p_Log) : IDisposable
 {
     /// <summary>The ParaWorld application in Discord.</summary>
-    public const string ApplicationId = "723292670327390248";
+    public const string ApplicationId = DiscordAppAssets.ApplicationId;
 
     private static readonly DateTime s_startTime = DateTime.UtcNow;
 

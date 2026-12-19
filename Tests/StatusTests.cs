@@ -156,7 +156,7 @@ internal static class StatusTests
     private const string c_Match =
         "GSRVersion=1,StateType=StateFull,Details=In multiplayer,Additional=,Tribe=Hu,MapFile=multi_4_sav_901.ula," +
         "MapName=Lake, the,MapSetting=savanna,GameMode=Domination,Mods=BoosterPack1 MIRAGE,Server=9.8.7.6:6570,NumPlayers=3,MaxPlayers=4," +
-        "Host=1,Humans=2,Players=Bob_*|Hu|1|0;@everyone|Aje_Ninigi|2|0;AI|SEAS|2|1";
+        "Host=1,Humans=2,Players=Bob_*|Hu|1|0|3;@everyone|Aje_Ninigi|2|0|1;AI|SEAS|2|1|10";
 
     [Test]
     private static void ParseMatchFields()
@@ -165,8 +165,9 @@ internal static class StatusTests
         Assert.True(state.IsHost);
         Assert.Equal(2, state.Humans);
         Assert.Equal(3, state.Players.Count);
-        Assert.Equal(new PlayerInfo("Bob_*", "Hu", 1, false), state.Players[0]);
-        Assert.Equal(new PlayerInfo("AI", "SEAS", 2, true), state.Players[2]);
+        Assert.Equal(new PlayerInfo("Bob_*", "Hu", 1, false, 3), state.Players[0]);
+        Assert.Equal(new PlayerInfo("AI", "SEAS", 2, true, 10), state.Players[2]);
+        Assert.Equal(new PlayerInfo("x", "Hu", 1, false, 0), PlayerInfo.ParseList("x|Hu|1|0")[0], "2.1 scripts: no HQ");
         Assert.Equal("Lake, the", state.MapName, "a comma inside a value still works");
         var old = GameState.Parse(c_Lobby)!;
         Assert.False(old.IsHost, "old scripts: no Host field");
@@ -192,6 +193,13 @@ internal static class StatusTests
         Assert.False(new MatchReporter().OnState(match with { Humans = 1 }), "one human + AI is no match for the webhook");
         Assert.False(new MatchReporter().OnState(match with { Details = "In singleplayer" }), "skirmish is no multiplayer match");
         Assert.True(new MatchReporter().OnState(match with { Details = PresenceBuilder.InGameAsSpectator }), "a spectating host reports too");
+
+        // The first match states come while loading, before the players are known.
+        MatchReporter loading = new();
+        Assert.False(loading.OnState(match with { Humans = 0, Players = [] }), "loading: no players yet");
+        Assert.False(loading.OnState(match with { IsHost = false, Humans = 0 }), "loading: client id not known yet");
+        Assert.True(loading.OnState(match), "sent once the players are there");
+        Assert.False(loading.OnState(match with { Additional = "watching menu" }), "only once");
     }
 
     [Test]
@@ -209,10 +217,35 @@ internal static class StatusTests
         var fields = embed.GetProperty("fields").EnumerateArray().ToDictionary(static p_F => p_F.GetProperty("name").GetString()!, static p_F => p_F.GetProperty("value").GetString()!);
         Assert.Equal("Domination", fields["Mode"]);
         Assert.Equal("3 / 4 (2 humans, 1 AI)", fields["Players"]);
-        Assert.Equal("Bob\\_\\* - \U0001f417 Hu", fields["Team 1"], "markdown escaped");
-        Assert.Equal("@\u200Beveryone - \U0001f996|\U0001f432 Aje/Ninigi\nAI - \U0001f9be SEAS (AI)", fields["Team 2"]);
-        Assert.Equal("BoosterPack1 MIRAGE", fields["Add-ons"]);
+        Assert.Equal("3\uFE0F\u20E3 Bob\\_\\* <:pw_tribe_hu:1044992562617929828>", fields["Team 1"], "HQ emoji, markdown escaped, tribe emoji");
+        Assert.Equal("1\uFE0F\u20E3 @\u200Beveryone <:pw_tribe_dr:1044992469047189566><:pw_tribe_dc:1044992319427981463>\n\U0001F51F AI <:pw_tribe_seas:1044992470959783956> (AI)", fields["Team 2"]);
+        Assert.Equal("BoosterPack1, MIRAGE", fields["Add-ons"]);
+        Assert.False(embed.TryGetProperty("image", out _), "no picture without the asset list");
         Assert.True(json.Length < 6000, "Discord embed limit");
+
+        Assert.Equal("Name \u2753", MatchMessage.PlayerFields([new PlayerInfo("Name", "Random", 0, false)]).Single().Value, "random tribe, random HQ");
+        Assert.Equal("Kim <:pw_tribe_hu:1044992562617929828>", MatchMessage.PlayerFields([new PlayerInfo("Kim", "Hu", 0, false)]).Single().Value, "no HQ number");
+        Assert.Equal("Xyz", MatchMessage.TribeName("Xyz"), "unknown tribe as text");
+    }
+
+    [Test]
+    private static void MatchMapImage()
+    {
+        var state = GameState.Parse(c_Match)!;
+        MapCatalog maps = LoadMaps();
+        var assets = DiscordAppAssets.Parse("[{\"id\":\"111\",\"type\":1,\"name\":\"mapsetting_savanna\"},{\"id\":\"222\",\"type\":1,\"name\":\"" + maps.GetImageKey(MapInfo.FromState(state)) + "\"},{\"bad\":1}]");
+        Assert.Equal(2, assets.Count);
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/222.png", MatchMessage.GetMapImageUrl(assets, maps, state), "map picture");
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/111.png", MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula" }), "setting picture");
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/111.png", MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula", MapSetting = "Cave1" }), "cave1 shows savanna");
+        Assert.Null(MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula", MapSetting = "moon" }), "no picture");
+        string json = MatchMessage.BuildJson(state, maps, DateTime.UtcNow, "2.2.0", MatchMessage.GetMapImageUrl(assets, maps, state));
+        using JsonDocument doc = JsonDocument.Parse(json);
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/222.png", doc.RootElement.GetProperty("embeds")[0].GetProperty("image").GetProperty("url").GetString());
+
+        FakeHandler handler = new([HttpStatusCode.InternalServerError]);
+        using HttpClient http = new(handler);
+        Assert.Equal(0, new DiscordAppAssets(http, new ListLog()).GetAsync().GetAwaiter().GetResult().Count, "no list: no picture, no exception");
     }
 
     [Test]

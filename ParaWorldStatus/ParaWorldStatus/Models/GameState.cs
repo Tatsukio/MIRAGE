@@ -9,7 +9,7 @@ namespace ParaWorldStatus.Models;
 /// The line the game writes to DiscordState\state_mirage.txt (GameStateReporter.usl):
 /// <c>GSRVersion=1,StateType=StateFull,Details=...,Additional=...,Tribe=...,MapFile=...,MapName=...,MapSetting=...,GameMode=...,Mods=...,Server=...,NumPlayers=2,MaxPlayers=4</c>
 /// or <c>GSRVersion=1,StateType=StateSmall,Details=...,Mods=...</c>.
-/// In network multiplayer the game also writes <c>Host=1,Humans=2,Players=Name|Tribe|Team|AI;...</c> (last field).
+/// In network multiplayer the game also writes <c>Host=1,Humans=2,Players=Name|Tribe|Team|AI|HQ;...</c> (last field; no players while loading).
 /// </summary>
 public sealed partial record GameState
 {
