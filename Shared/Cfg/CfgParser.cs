@@ -11,6 +11,8 @@ namespace MIRAGE.Shared.Cfg;
 /// </code>
 /// A node is a name, then optionally <c>= 'value'</c>, then optionally a block in braces. Whitespace and line
 /// breaks between the parts don't matter, commas between nodes are ignored. Values can't contain <c>'</c>.
+/// <c>//</c> where a name, a value or a brace is expected starts a comment up to the end of the line (the game's own
+/// editor .srf files have such comments).
 /// </summary>
 internal sealed class CfgParser(CfgDocument p_Document)
 {
@@ -158,11 +160,24 @@ internal sealed class CfgParser(CfgDocument p_Document)
         return first;
     }
 
+    /// <summary>Skips whitespace and <c>//</c> comments (up to the end of the line).</summary>
     private void SkipWhitespace()
     {
-        while (!AtEnd && IsWhitespace(m_text[m_pos]))
+        while (!AtEnd)
         {
-            m_pos++;
+            if (IsWhitespace(m_text[m_pos]))
+            {
+                m_pos++;
+            }
+            else if ((m_text[m_pos] == '/') && (m_pos + 1 < m_text.Length) && (m_text[m_pos + 1] == '/'))
+            {
+                int lineEnd = m_text.IndexOf('\n', m_pos);
+                m_pos = lineEnd < 0 ? m_text.Length : lineEnd + 1;
+            }
+            else
+            {
+                break;
+            }
         }
     }
 
