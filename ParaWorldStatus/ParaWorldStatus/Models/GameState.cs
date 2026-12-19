@@ -9,6 +9,7 @@ namespace ParaWorldStatus.Models;
 /// The line the game writes to DiscordState\state_mirage.txt (GameStateReporter.usl):
 /// <c>GSRVersion=1,StateType=StateFull,Details=...,Additional=...,Tribe=...,MapFile=...,MapName=...,MapSetting=...,GameMode=...,Mods=...,Server=...,NumPlayers=2,MaxPlayers=4</c>
 /// or <c>GSRVersion=1,StateType=StateSmall,Details=...,Mods=...</c>.
+/// In network multiplayer the game also writes <c>Host=1,Humans=2,Players=Name|Tribe|Team|AI|HQ;...</c> (last field; no players while loading).
 /// </summary>
 public sealed partial record GameState
 {
@@ -41,6 +42,14 @@ public sealed partial record GameState
     public int NumPlayers { get; init; }
 
     public int MaxPlayers { get; init; }
+
+    /// <summary>This game hosts the match (client id 0). Only the host sends the match webhook.</summary>
+    public bool IsHost { get; init; }
+
+    /// <summary>Players that are not computer players.</summary>
+    public int Humans { get; init; }
+
+    public IReadOnlyList<PlayerInfo> Players { get; init; } = [];
 
     /// <summary>
     /// Reads one state line. Values may contain commas (map names): a comma only starts the next field when a known key
@@ -77,6 +86,9 @@ public sealed partial record GameState
                 Server = Get(fields, "Server"),
                 NumPlayers = GetInt(fields, "NumPlayers"),
                 MaxPlayers = GetInt(fields, "MaxPlayers"),
+                IsHost = Get(fields, "Host") == "1",
+                Humans = GetInt(fields, "Humans"),
+                Players = PlayerInfo.ParseList(Get(fields, "Players")),
             };
     }
 
@@ -84,6 +96,6 @@ public sealed partial record GameState
 
     private static int GetInt(Dictionary<string, string> p_Fields, string p_Key) => int.TryParse(Get(p_Fields, p_Key), NumberStyles.Integer, CultureInfo.InvariantCulture, out int value) ? value : 0;
 
-    [GeneratedRegex(",(?=(?:GSRVersion|StateType|Details|Additional|Tribe|MapFile|MapName|MapSetting|GameMode|Mods|Server|NumPlayers|MaxPlayers)=)")]
+    [GeneratedRegex(",(?=(?:GSRVersion|StateType|Details|Additional|Tribe|MapFile|MapName|MapSetting|GameMode|Mods|Server|NumPlayers|MaxPlayers|Host|Humans|Players)=)")]
     private static partial Regex FieldSeparator();
 }

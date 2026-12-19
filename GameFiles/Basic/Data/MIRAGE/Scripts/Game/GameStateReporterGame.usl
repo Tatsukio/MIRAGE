@@ -1,5 +1,6 @@
 // USL Class file for the Discord rich presence state integration for MIRAGE - Game only
-// Version 1 - 2022-12-30
+// Version 1 - 2022-12-30, 2026-12-18: Host / Humans / Players for the match webhook (still GSRVersion 1)
+// 2026-12-19: players only after loading, HQ number when ChooseHQ is on, translated AI names
 //
 // Usage:
 // CGameStateReporterGame.CheckState();
@@ -54,7 +55,7 @@ class CGameStateReporterGame
 		elseif (iState == CUIStateMgr.STATE_INGAME) then
 			//ingame
 		else
-			KLog.LogError("CGameStateReporter","Unknown state = " + iState.ToString());
+			KLog.LogError("CGameStateReporter", "Unknown state = " + iState.ToString());
 			CGameStateReporter.SetState("In mainmenu");
 		endif;
 	endproc;
@@ -111,7 +112,13 @@ class CGameStateReporterGame
 
 			var int iMaxPlayers = pxLevelInfo^.GetNumPlayers();
 			var int iNumPlayers = iMaxPlayers;
-			var int iIter = 0;
+			var CGameStateMatchInfo xMatch;
+			xMatch.m_bHost = CGameWrap.GetClientID() == 0;
+			// While loading, the slots may not be final yet: the players are written once the game runs
+			// (the webhook sends the first state with players).
+			var bool bLoading = p_iState == CUIStateMgr.STATE_LOADING || p_iState == CUIStateMgr.STATE_LOADGAMEMENU || p_iState == CUIStateMgr.STATE_STARTSKIRMISHGAME || p_iState == CUIStateMgr.STATE_RELOADGAME || p_iState == CUIStateMgr.STATE_CONTINUECAMPAIGN;
+			var bool bChooseHQ = pxGame^.GetAttribInt("ChooseHQ") == 1;
+			var int iIter;
 			var CPlayerSlotID xIter;
 			for (xIter = CPlayerSlotID.First()) cond (xIter <= CPlayerSlotID.Last()) iter (xIter.Incr()) do
 				if (iIter >= iMaxPlayers) then break; endif;
@@ -119,11 +126,18 @@ class CGameStateReporterGame
 				var ^CLevelInfo.CPlayerSlot pxPlayerSlot = ^(pxLevelInfo^.GetPlayerSlot(xIter));
 				if (pxPlayerSlot^.IsFree()) then
 					iNumPlayers--;
+				elseif (!bLoading) then
+					var string sName = pxPlayerSlot^.GetName();
+					if (pxPlayerSlot^.IsAIPlayer() && sName == "AI") then sName = "_UI_PlLiWind_Option_AI"; endif;
+					if (sName.Find("_") == 0) then sName = CLocalizer.Get().Translate(sName); endif;
+					var int iHQ = 0;
+					if (bChooseHQ) then iHQ = pxPlayerSlot^.GetHeadQuater() + 1; endif;
+					xMatch.AddPlayer(sName, pxPlayerSlot^.GetTribe(), pxPlayerSlot^.GetTeam(), pxPlayerSlot^.IsAIPlayer(), iHQ);
 				endif;
 			endfor;
 
 			if (bMultiplayer && !CMultiPlayerClientMgr.Get().GetSkirmishMode()) then
-				if (pxGame^.GetAttrib("mirage_ip") != "") then
+				if (!pxGame^.GetAttrib("mirage_ip").IsEmpty()) then
 					//Get server public ip if exist
 					sServer = pxGame^.GetAttrib("mirage_ip");
 				else
@@ -133,9 +147,9 @@ class CGameStateReporterGame
 				sServer += ":" + pxGame^.GetServerPort().ToString();
 
 				if (p_iState == CUIStateMgr.STATE_LURKER) then
-					CGameStateReporter.SetState("In game as spectator", sAdditionalInfo, sTribe, xMapInfo, sGameMode, sServer, iNumPlayers, iMaxPlayers);
+					CGameStateReporter.SetState("In game as spectator", sAdditionalInfo, sTribe, xMapInfo, sGameMode, sServer, iNumPlayers, iMaxPlayers, xMatch);
 				else
-					CGameStateReporter.SetState("In multiplayer", sAdditionalInfo, sTribe, xMapInfo, sGameMode, sServer, iNumPlayers, iMaxPlayers);
+					CGameStateReporter.SetState("In multiplayer", sAdditionalInfo, sTribe, xMapInfo, sGameMode, sServer, iNumPlayers, iMaxPlayers, xMatch);
 				endif;
 			elseif (bMultiplayer) then
 				CGameStateReporter.SetState("In singleplayer", sAdditionalInfo, sTribe, xMapInfo, sGameMode, sServer, iNumPlayers, iMaxPlayers);

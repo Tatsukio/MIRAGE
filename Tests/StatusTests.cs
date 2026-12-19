@@ -5,6 +5,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace MIRAGE.Tools.Tests;
 
@@ -71,7 +76,7 @@ internal static class StatusTests
         PresenceData paused = builder.Build(GameState.Parse(c_Lobby.Replace("Additional=Lobby", "Additional=Player left").Replace("Details=In multiplayer", "Details=In game as spectator")));
         Assert.Equal("In game as spectator", paused.Details, "no tribe for spectators");
         Assert.Equal("Deathmatch", paused.State);
-        Assert.Equal(new PresenceImage("game_paused", "Paused: Player left"), paused.SmallImage);
+        Assert.Equal(new PresenceImage("game_paused", "Paused: Player left", PresenceBuilder.MirageUrl), paused.SmallImage);
         Assert.Equal(2, paused.Buttons.Count);
 
         PresenceData editor = builder.Build(GameState.Parse("GSRVersion=1,StateType=StateSmall,Details=In the map editor,Mods=LevelEd MIRAGE"));
@@ -146,6 +151,164 @@ internal static class StatusTests
         vm.ExitCommand.Execute(null);
         Assert.Equal(1, refreshed);
         Assert.True(exited);
+    }
+
+    private const string c_Match =
+        "GSRVersion=1,StateType=StateFull,Details=In multiplayer,Additional=,Tribe=Hu,MapFile=multi_4_sav_901.ula," +
+        "MapName=Lake, the,MapSetting=savanna,GameMode=Domination,Mods=BoosterPack1 MIRAGE,Server=9.8.7.6:6570,NumPlayers=3,MaxPlayers=4," +
+        "Host=1,Humans=2,Players=Bob_*|Hu|1|0|3;@everyone|Aje_Ninigi|2|0|1;AI|SEAS|2|1|10";
+
+    [Test]
+    private static void ParseMatchFields()
+    {
+        var state = GameState.Parse(c_Match)!;
+        Assert.True(state.IsHost);
+        Assert.Equal(2, state.Humans);
+        Assert.Equal(3, state.Players.Count);
+        Assert.Equal(new PlayerInfo("Bob_*", "Hu", 1, false, 3), state.Players[0]);
+        Assert.Equal(new PlayerInfo("AI", "SEAS", 2, true, 10), state.Players[2]);
+        Assert.Equal(new PlayerInfo("x", "Hu", 1, false, 0), PlayerInfo.ParseList("x|Hu|1|0")[0], "2.1 scripts: no HQ");
+        Assert.Equal("Lake, the", state.MapName, "a comma inside a value still works");
+        var old = GameState.Parse(c_Lobby)!;
+        Assert.False(old.IsHost, "old scripts: no Host field");
+        Assert.Equal(0, old.Players.Count);
+        Assert.Equal(0, PlayerInfo.ParseList("broken;x|y").Count, "incomplete entries are skipped");
+    }
+
+    [Test]
+    private static void MatchReportedOncePerMatch()
+    {
+        MatchReporter reporter = new();
+        var lobby = GameState.Parse(c_Lobby.Replace("NumPlayers=2,MaxPlayers=4", "NumPlayers=3,MaxPlayers=4,Host=1,Humans=2,Players=a|Hu|1|0;b|Hu|2|0;c|Hu|2|1"))!;
+        var match = GameState.Parse(c_Match)!;
+        Assert.False(reporter.OnState(lobby), "not in the lobby");
+        Assert.True(reporter.OnState(match), "the match starts");
+        Assert.False(reporter.OnState(match with { Additional = "watching menu" }), "pause / menu: same match");
+        Assert.False(reporter.OnState(match), "still the same match");
+        Assert.False(reporter.OnState(GameState.Parse("GSRVersion=1,StateType=StateSmall,Details=In mainmenu,Mods=MIRAGE")!), "match over");
+        Assert.True(reporter.OnState(match), "next match");
+
+        MatchReporter other = new();
+        Assert.False(other.OnState(match with { IsHost = false }), "only the host sends");
+        Assert.False(new MatchReporter().OnState(match with { Humans = 1 }), "one human + AI is no match for the webhook");
+        Assert.False(new MatchReporter().OnState(match with { Details = "In singleplayer" }), "skirmish is no multiplayer match");
+        Assert.True(new MatchReporter().OnState(match with { Details = PresenceBuilder.InGameAsSpectator }), "a spectating host reports too");
+
+        // The first match states come while loading, before the players are known.
+        MatchReporter loading = new();
+        Assert.False(loading.OnState(match with { Humans = 0, Players = [] }), "loading: no players yet");
+        Assert.False(loading.OnState(match with { IsHost = false, Humans = 0 }), "loading: client id not known yet");
+        Assert.True(loading.OnState(match), "sent once the players are there");
+        Assert.False(loading.OnState(match with { Additional = "watching menu" }), "only once");
+    }
+
+    [Test]
+    private static void MatchMessageJson()
+    {
+        var state = GameState.Parse(c_Match)!;
+        string json = MatchMessage.BuildJson(state, LoadMaps(), new DateTime(2026, 12, 18, 20, 0, 0, DateTimeKind.Utc), "2.1.0");
+        Assert.False(json.Contains("9.8.7.6", StringComparison.Ordinal), "no server address");
+        Assert.False(json.Contains("6570", StringComparison.Ordinal), "no port");
+        using JsonDocument doc = JsonDocument.Parse(json);
+        JsonElement root = doc.RootElement;
+        Assert.Equal(0, root.GetProperty("allowed_mentions").GetProperty("parse").GetArrayLength(), "no mentions");
+        JsonElement embed = root.GetProperty("embeds")[0];
+        Assert.Equal("2026-12-18T20:00:00Z", embed.GetProperty("timestamp").GetString());
+        var fields = embed.GetProperty("fields").EnumerateArray().ToDictionary(static p_F => p_F.GetProperty("name").GetString()!, static p_F => p_F.GetProperty("value").GetString()!);
+        Assert.Equal("Domination", fields["Mode"]);
+        Assert.Equal("3 / 4 (2 humans, 1 AI)", fields["Players"]);
+        Assert.Equal("3\uFE0F\u20E3 Bob\\_\\* <:pw_tribe_hu:1044992562617929828>", fields["Team 1"], "HQ emoji, markdown escaped, tribe emoji");
+        Assert.Equal("1\uFE0F\u20E3 @\u200Beveryone <:pw_tribe_dr:1044992469047189566><:pw_tribe_dc:1044992319427981463>\n\U0001F51F AI <:pw_tribe_seas:1044992470959783956> (AI)", fields["Team 2"]);
+        Assert.Equal("BoosterPack1, MIRAGE", fields["Add-ons"]);
+        Assert.False(embed.TryGetProperty("image", out _), "no picture without the asset list");
+        Assert.True(json.Length < 6000, "Discord embed limit");
+
+        Assert.Equal("Name \u2753", MatchMessage.PlayerFields([new PlayerInfo("Name", "Random", 0, false)]).Single().Value, "random tribe, random HQ");
+        Assert.Equal("Kim <:pw_tribe_hu:1044992562617929828>", MatchMessage.PlayerFields([new PlayerInfo("Kim", "Hu", 0, false)]).Single().Value, "no HQ number");
+        Assert.Equal("Xyz", MatchMessage.TribeName("Xyz"), "unknown tribe as text");
+    }
+
+    [Test]
+    private static void MatchMapImage()
+    {
+        var state = GameState.Parse(c_Match)!;
+        MapCatalog maps = LoadMaps();
+        var assets = DiscordAppAssets.Parse("[{\"id\":\"111\",\"type\":1,\"name\":\"mapsetting_savanna\"},{\"id\":\"222\",\"type\":1,\"name\":\"" + maps.GetImageKey(MapInfo.FromState(state)) + "\"},{\"bad\":1}]");
+        Assert.Equal(2, assets.Count);
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/222.png", MatchMessage.GetMapImageUrl(assets, maps, state), "map picture");
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/111.png", MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula" }), "setting picture");
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/111.png", MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula", MapSetting = "Cave1" }), "cave1 shows savanna");
+        Assert.Null(MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula", MapSetting = "moon" }), "no picture");
+        string json = MatchMessage.BuildJson(state, maps, DateTime.UtcNow, "2.2.0", MatchMessage.GetMapImageUrl(assets, maps, state));
+        using JsonDocument doc = JsonDocument.Parse(json);
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/222.png", doc.RootElement.GetProperty("embeds")[0].GetProperty("image").GetProperty("url").GetString());
+
+        FakeHandler handler = new([HttpStatusCode.InternalServerError]);
+        using HttpClient http = new(handler);
+        Assert.Equal(0, new DiscordAppAssets(http, new ListLog()).GetAsync().GetAwaiter().GetResult().Count, "no list: no picture, no exception");
+    }
+
+    [Test]
+    private static void WebhookAddressRoundTrip()
+    {
+        const string address = "https://example.invalid/api/webhooks/1/abc";
+        byte[] data = MatchWebhookAddress.Encode(address);
+        Assert.Equal(address, MatchWebhookAddress.Decode(data));
+        Assert.False(System.Text.Encoding.ASCII.GetString(data).Contains("webhooks", StringComparison.Ordinal), "not readable");
+        Assert.True(MatchWebhookAddress.ToCSharp(address).StartsWith("    private static readonly byte[] s_data = [0x", StringComparison.Ordinal));
+    }
+
+    [Test]
+    private static void WebhookSenderRetriesOnce()
+    {
+        FakeHandler handler = new([HttpStatusCode.TooManyRequests, HttpStatusCode.NoContent]);
+        using HttpClient http = new(handler);
+        ListLog log = new();
+        WebhookSender sender = new(http, new Uri("https://example.invalid/hook"), log);
+        Assert.True(sender.SendAsync("{}").GetAwaiter().GetResult());
+        Assert.Equal(2, handler.Calls);
+        Assert.Equal("application/json", handler.LastContentType);
+
+        FakeHandler bad = new([HttpStatusCode.BadRequest]);
+        using HttpClient http2 = new(bad);
+        Assert.False(new WebhookSender(http2, new Uri("https://example.invalid/hook"), log).SendAsync("{}").GetAwaiter().GetResult());
+        Assert.True(log.Lines.Any(static p_L => p_L.Contains("400", StringComparison.Ordinal)), "logged");
+
+        using HttpResponseMessage limited = new(HttpStatusCode.TooManyRequests);
+        Assert.Equal(TimeSpan.FromSeconds(1.5), WebhookSender.GetRetryAfter(limited, "{\"retry_after\": 1.5}"));
+        Assert.Equal(TimeSpan.FromSeconds(10), WebhookSender.GetRetryAfter(limited, "{\"retry_after\": 99}"), "capped");
+    }
+
+    [Test]
+    private static void ElapsedTimeFromGameStart()
+    {
+        DateTime now = new(2026, 12, 18, 20, 0, 0, DateTimeKind.Utc);
+        PresenceBuilder builder = new(LoadMaps(), "p") { UtcNow = () => now };
+        Assert.Null(builder.Build(GameState.Parse(c_Lobby)).StartUtc, "the lobby counts from the program start");
+        var match = GameState.Parse(c_Match)!;
+        Assert.Equal(now, builder.Build(match).StartUtc);
+        DateTime start = now;
+        now = now.AddMinutes(5);
+        Assert.Equal(start, builder.Build(match with { Additional = "watching menu" }).StartUtc, "pause keeps the start");
+        Assert.Equal(PresenceBuilder.MirageUrl, builder.Build(match).SmallImage!.Url, "link on the mod picture");
+    }
+
+    private sealed class FakeHandler(HttpStatusCode[] p_Codes) : HttpMessageHandler
+    {
+        private readonly HttpStatusCode[] m_codes = p_Codes;
+
+        public int Calls { get; private set; }
+
+        public string? LastContentType { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage p_Request, CancellationToken p_Cancel)
+        {
+            LastContentType = p_Request.Content?.Headers.ContentType?.MediaType;
+            HttpStatusCode code = m_codes[Math.Min(Calls, m_codes.Length - 1)];
+            Calls++;
+            HttpResponseMessage response = new(code) { Content = new StringContent((code == HttpStatusCode.TooManyRequests) ? "{\"retry_after\": 0.01}" : "{\"message\":\"x\"}") };
+            return Task.FromResult(response);
+        }
     }
 
     private static MapCatalog LoadMaps()
