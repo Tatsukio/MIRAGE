@@ -17,6 +17,6 @@ public sealed class Addon
 
     public bool IsEnabled { get; set; }
 
-    /// <summary>Locale add-ons are passed to the game when joining a server through the Discord status.</summary>
+    /// <summary>Enabled locale add-ons are passed to the game when joining a server through the Discord status.</summary>
     public bool IsLocale => Type == "locale";
 }

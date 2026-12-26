@@ -12,8 +12,10 @@ namespace PWKiller;
 /// PWKiller.exe in Tools. Modes:
 /// <list type="bullet">
 /// <item>no arguments: a window with a button that ends the game (for the player, when the game hangs);</item>
-/// <item><c>--watch</c>: started hidden by the launcher with the game; waits until the game is closed, then
-/// resets Pest/Server/UseUslCPP to 1 and closes the window instance;</item>
+/// <item><c>--watch</c>: started hidden by the launcher with the game; opens the window once PWClient.exe runs;
+/// ends the rest of the game when PWClient.exe is gone, or when PWServer.exe crashes (error exit code;
+/// exit code 0 = a game ended normally, the watch goes on); then resets
+/// Pest/Server/UseUslCPP to 1 and closes the window instance;</item>
 /// <item><c>--kill-all</c>: ends the game and every PWKiller at once (the launcher's "Kill PW Processes").</item>
 /// </list>
 /// The old arguments <c>-SSSOffAfterPWExit</c> and <c>-KillAll</c> still work. One instance per mode.

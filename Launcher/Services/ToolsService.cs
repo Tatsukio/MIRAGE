@@ -11,7 +11,8 @@ public enum PWKillerMode
     /// <summary>The window with the "End processes" button.</summary>
     User,
 
-    /// <summary>Hidden; resets UseUslCPP when the game is closed.</summary>
+    /// <summary>Hidden; opens the window once PWClient.exe runs, ends the game when PWClient.exe or (after it ran)
+    /// PWServer.exe is gone, and resets UseUslCPP.</summary>
     Watch,
 
     /// <summary>Hidden; ends the game and every PWKiller at once.</summary>

@@ -6,6 +6,7 @@ MIRAGE 2.6.8
 General:
  - The loading speed of the lobby and editor has been increased by 3 times thanks to script caching (but the first launch on PC will still take the same amount of time as before due to the cache creation)
  - Various bugs in the load and save functions have been fixed, which should reduce the number of crashes when loading and saving
+ - Fixed various bugs in the allied unit control mode
  - Fixed a crash when changing the game type in the lobby
  - Fixed a bug that caused an overlay image to appear above the menu
  - Fixed abandon game button not working after retry match
@@ -17,7 +18,11 @@ General:
  - Fixed a bug where a unit queued at an unbuilt SEAS or dustriders port was showing production progress same as that ports construction progress
  - Fixed a bug which was displaying incorrect wild animal's nest HealthBar color if the nest was respawned after death on non aggressive animal nests with aggressive animals in it
  - Fixed a bug where the corpse vanishing effect worked correctly only at zero world coordinates
+ - Fixed a bug that caused lobby settings to reset every time the map changed and other lobby bugs
+ - Fixed a bug which was leaving a building corpse parts after the main building part decayed or was harvested on modular buildings
  - Fixed issue when Buildup turrets wont detect enemy near its owner unit, even if the enemy very close to it and not attack enemy as result
+ - Fixed bug that were resetting GameSpeed to 1.0000 after Seqeunce end
+ - Ships now take down their sails when they are idle
  - Chat window has been increased and now uses multiline
  - Added chat player colors to the recipient selection dropdown menu (in match only)
  - Added multiplayer campaign and custom maps sorting in map list
@@ -41,8 +46,12 @@ General:
  - Group numbers above units are now removed when the selection is cleared
  - Fixed a script error on maps that have item restrictions but no hero restrictions
  - Units can no longer carry more than one item after they dropped an item
- - Units no longer get stuck when the item they want to pick up or drop disappears
+ - Units no longer get stuck when the item they want to pick up or drop disappear
  - Fixed possible script errors when a unit was removed while entering a bunker or delivering resources
+ - The interval for audio messages about resources has been increased to 60 seconds
+ - Stats decreasing auras from now on work on world animals
+ - Added skull cost and resource gain displaying in trade buildings
+ - Translations for all quotes added
 
 Multiplayer campaign and maps with custom gameplay:
  - Fixed crash during CrashRPG and BFPW Highland maps loading
@@ -78,6 +87,7 @@ Dustriders:
  - Fixed default dustriders 10000 points presets that would cause all units and resources to be removed after loading
  - Floating harbour's turtles from now on playing death animation when harbour is destroyed
  - Shaman termites no longer use up the cooldown without effect when the shaman has to walk again to reach the target
+ - Reworked behavior of the ankylosaurus catapult velociraptor dino ammo, they became smarter
 
 Dragon Clan:
  - Fixed a bug because of which the mortar tower's selection circle was missing
@@ -99,7 +109,7 @@ Norsemen:
  - Stone guardian from now on has build shortcut
 
 SEAS:
- - New animation added: jail buildup
+ - New animations added: jail buildup, lab buildup, big tent buildup
  - Jail model now has all the necessary links and selection volume
  - New models added: rally point and harbour rally point
  - New buildings textures for jungle setting added
@@ -113,12 +123,14 @@ SEAS:
  - MGwalker from now on has build shortcut
  - Mobile suit 2 hidden passive abilities are from now on work correctly and requiring an upgrades to be invented in garage, similiar like for dragon clan archer multishot
  - Added reactor core for steelwork
+ - Added speed aura for warrior on level 3 and higher. Requires researching an upgrade in hospital
 
 AI:
  - Fixed a bug that prevented Norsemen AI from using corn fields.
  - Fixed a bug that prevented Dragon Clan AI from lock picking gates.
  - Fixed a bug that prevented AI from attacking Dragon Clan minelayers.
  - Fixed a bug that allowed Dragon Clan AI to mining unbuilt buildings
+ - Fixed a bug that made AI sometimes build telescope tower ruins instead of normal telescope tower
  - Fixed a bug where AI units on an island would try to attack an enemy on another island, causing the units to remain on the shore.
  - You can ask AI player for help by writing "help" or "Help" in the dm or allies chat
  - AI players can read group chats from now on

@@ -70,6 +70,22 @@ internal static class GameStartTests
         Assert.True(setup.Dialogs.Messages.Single().StartsWith("ERROR LogMessage#20", System.StringComparison.Ordinal));
     }
 
+    /// <summary>Joining keeps the player's own enabled locale add-ons, but must not turn on disabled ones.</summary>
+    [Test]
+    private static void JoinPassesOnlyEnabledLocaleAddons()
+    {
+        using Setup setup = new();
+        _ = setup.Game.Dir.File("Paraworld/Data/Info/ReColor.info", "id ReColor\nrequires BoosterPack3\ntype locale\n");
+        _ = setup.Game.Dir.File("Paraworld/Data/Info/UIfor4K.info", "id UIfor4K\nrequires MIRAGE\ntype locale\n");
+        setup.Settings.Settings.Addons.Enabled = ["BoosterPack3", "MIRAGE", "UIfor4K"];
+        setup.Addons.Load();
+        setup.Settings.Settings.PEST_Control.Hashes["Paraworld.exe"] = [FakeGame.Sha256("Paraworld exe")];
+        _ = setup.Start.JoinServer("1.2.3.4#BoosterPack3|MIRAGE");
+        string start = setup.Game.Log.Lines.First(static l => l.Contains("Starting", System.StringComparison.Ordinal) && l.Contains("-autoconnect", System.StringComparison.Ordinal));
+        Assert.True(start.Contains("-enable UIfor4K", System.StringComparison.Ordinal), start);
+        Assert.False(start.Contains("ReColor", System.StringComparison.Ordinal), start);
+    }
+
     private sealed class Setup : System.IDisposable
     {
         public Setup()

@@ -20,7 +20,7 @@ public sealed class ExeIntegrityService(GamePaths p_Paths, LauncherSettingsStore
 
     public static IReadOnlyList<string> FileNames { get; } = [.. GameProcesses.All.Select(static p_P => p_P + ".exe")];
 
-    public bool IsEnabled => m_settings.Settings.PEST_Control.CheckHashes;
+    public bool DoCheck => m_settings.Settings.PEST_Control.CheckHashes;
 
     public static string ComputeHash(string p_FilePath)
     {
@@ -64,7 +64,13 @@ public sealed class ExeIntegrityService(GamePaths p_Paths, LauncherSettingsStore
         {
             return new ExeCheckResult(p_FileName, ExeCheckStatus.NotChecked, hash);
         }
-        bool ok = expected.Any(p_H => string.Equals(p_H.Trim(), hash, StringComparison.OrdinalIgnoreCase));
+
+        bool ok = true;
+        if (DoCheck)
+        {
+            ok = expected.Any(p_H => string.Equals(p_H.Trim(), hash, StringComparison.OrdinalIgnoreCase));
+        }
+
         return new ExeCheckResult(p_FileName, ok ? ExeCheckStatus.Ok : ExeCheckStatus.Mismatch, hash);
     }
 }

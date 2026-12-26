@@ -146,7 +146,7 @@ public sealed partial class GameStartService(
         }
 
         // 2. Game exes, and the PEST-Control check.
-        List<ExeCheckResult> exes = m_exeCheck.IsEnabled ? m_exeCheck.Check() : [];
+        List<ExeCheckResult> exes = m_exeCheck.DoCheck ? m_exeCheck.Check() : [];
         var missing = ExeIntegrityService.FileNames.Where(p_F => !File.Exists(Path.Combine(m_paths.BinDir, p_F))).ToList();
         if (missing.Count > 0)
         {
@@ -228,7 +228,7 @@ public sealed partial class GameStartService(
             _ = m_config.SetUseUslCpp(true);
             return false;
         }
-        _ = m_tools.StartPWKiller(PWKillerMode.User);
+        // The watcher opens the PWKiller window itself, once PWClient.exe runs.
         _ = m_tools.StartPWKiller(PWKillerMode.Watch);
         return true;
     }

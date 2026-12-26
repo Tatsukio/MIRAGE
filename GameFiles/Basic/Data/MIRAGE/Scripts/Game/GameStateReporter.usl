@@ -1,5 +1,5 @@
 // USL Class file for the Discord rich presence state integration for MIRAGE - Game and SDK
-// Version 1 - 2022-12-30
+// Version 1 - 2022-12-30, 2026-12-18: Host / Humans / Players for the match webhook (still GSRVersion 1)
 //
 // Usage:
 // CGameStateReporter.SetState("editor");
@@ -18,6 +18,12 @@ class CGameStateReporter
 	endproc;
 
 	export static proc void SetState(string p_sDetails, string p_sAdditional, string p_sTribe, CGameStateMapInfo p_xMapInfo, string p_sGameMode, string p_sServer, int p_iNumPlayers, int p_iMaxPlayers)
+		var CGameStateMatchInfo xMatch;
+		SetState(p_sDetails, p_sAdditional, p_sTribe, p_xMapInfo, p_sGameMode, p_sServer, p_iNumPlayers, p_iMaxPlayers, xMatch);
+	endproc;
+
+	// p_xMatch: Host / Humans / Players for ParaWorldStatus (match webhook). Players stays the last field.
+	export static proc void SetState(string p_sDetails, string p_sAdditional, string p_sTribe, CGameStateMapInfo p_xMapInfo, string p_sGameMode, string p_sServer, int p_iNumPlayers, int p_iMaxPlayers, CGameStateMatchInfo p_xMatch)
 		var array string asLines;
 		asLines.AddEntry("StateType=StateFull");
 		asLines.AddEntry("Details=" + p_sDetails);
@@ -29,6 +35,13 @@ class CGameStateReporter
 		asLines.AddEntry("Server=" + p_sServer);
 		asLines.AddEntry("NumPlayers=" + p_iNumPlayers.ToString());
 		asLines.AddEntry("MaxPlayers=" + p_iMaxPlayers.ToString());
+		if (p_xMatch.m_bHost) then
+			asLines.AddEntry("Host=1");
+		else
+			asLines.AddEntry("Host=0");
+		endif;
+		asLines.AddEntry("Humans=" + p_xMatch.m_iHumans.ToString());
+		asLines.AddEntry("Players=" + p_xMatch.m_sPlayers);
 		WriteFile(asLines);
 	endproc;
 
@@ -42,7 +55,7 @@ class CGameStateReporter
 		// ensure the folder exists
 		var string sDiscordFolder = CSettings.GetUserSettingsDir() + "DiscordState/";
 		if (!Filesystem.MkDir(sDiscordFolder)) then
-			KLog.LogError("CGameStateReporter","Could not mkdir" + sDiscordFolder);
+			KLog.LogError("CGameStateReporter", "Could not mkdir" + sDiscordFolder);
 		endif;
 
 		var string sFileState = sDiscordFolder + m_ksFileState;
@@ -53,7 +66,7 @@ class CGameStateReporter
 		// write state file
 		var Filesystem.CFile xFileState;
 		if (!xFileState.OpenWrite(sFileState)) then
-			KLog.LogWarn("CGameStateReporter","Could not open" + sFileState);
+			KLog.LogWarn("CGameStateReporter", "Could not open" + sFileState);
 			return;
 		endif;
 
@@ -69,8 +82,41 @@ class CGameStateReporter
 
 	static proc string GetMods()
 		var string sMods = CVersionInfo.GetCompatibleVersionsString();
-		sMods.Delete(0,15);
+		sMods.Delete(0, 15);
 		return sMods;
+	endproc;
+
+endclass;
+
+// One player: Name|Tribe|Team|AI (AI = 1 for a computer player); players separated by ';'.
+class CGameStateMatchInfo
+
+	export var bool		m_bHost;
+	export var int		m_iHumans;
+	export var string	m_sPlayers;
+
+	// p_iHQ: start position 1..n when the players chose their headquarters, else 0
+	export proc void AddPlayer(string p_sName, string p_sTribe, int p_iTeam, bool p_bAI, int p_iHQ)
+		if (!m_sPlayers.IsEmpty()) then
+			m_sPlayers += ";";
+		endif;
+		var string sAI = "0";
+		if (p_bAI) then
+			sAI = "1";
+		else
+			m_iHumans++;
+		endif;
+		m_sPlayers += Clean(p_sName) + "|" + Clean(p_sTribe) + "|" + p_iTeam.ToString() + "|" + sAI + "|" + p_iHQ.ToString();
+	endproc;
+
+	// The separators of the state line and of this list may not appear in a value.
+	static proc string Clean(string p_sText)
+		var string sText = p_sText;
+		sText.Replace(";", " ");
+		sText.Replace("|", " ");
+		sText.Replace(",", " ");
+		sText.Replace("=", " ");
+		return sText;
 	endproc;
 
 endclass;

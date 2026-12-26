@@ -3,6 +3,8 @@ using MIRAGE.Shared.Cfg;
 using MIRAGE.Shared.Logging;
 using MIRAGE.Shared.Processes;
 using System;
+using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,17 +25,72 @@ public sealed class KillerActions(GamePaths p_Paths, ILog p_Log)
     }
 
     /// <summary>
-    /// Background mode: waits until the game is closed, then ends what is left (PWServer.exe, the Discord status),
-    /// resets UseUslCPP and closes the PWKiller window.
+    /// Background mode (<c>--watch</c>, started hidden by the launcher with the game):
+    /// <list type="number">
+    /// <item>waits until PWClient.exe runs, then opens the PWKiller window;</item>
+    /// <item>when PWClient.exe is gone (closed or crashed), ends the rest of the game;</item>
+    /// <item>once PWServer.exe has run (it can start at any time), also ends the rest when PWServer.exe is gone;</item>
+    /// <item>then resets UseUslCPP and closes the PWKiller window.</item>
+    /// </list>
     /// </summary>
     public async Task WatchAsync(CancellationToken p_Token = default)
     {
-        GameWatcher watcher = new(static () => GameProcesses.IsAnyRunning(GameProcesses.Clients));
-        bool ran = await watcher.WaitForExitAsync(p_Token).ConfigureAwait(false);
-        m_log.Info(ran ? "The game was closed." : "The game didn't start within a minute.");
-        _ = GameProcesses.KillAll([GameProcesses.Server, GameProcesses.DiscordStatus], m_log);
+        using GameProcessProbe probe = new();
+        GameSessionWatcher watcher = new(probe)
+        {
+            ClientStarted = () =>
+            {
+                m_log.Info("PWClient.exe started.");
+                _ = StartWindow();
+            },
+            ServerStarted = () => m_log.Info("PWServer.exe started."),
+            ServerEnded = p_Code => m_log.Info($"PWServer.exe ended normally (exit code {FormatExitCode(p_Code)}); PWClient.exe goes on."),
+            ServerCrashed = p_Code => m_log.Warn($"PWServer.exe ended with error code {FormatExitCode(p_Code)}."),
+        };
+        WatchEnd end = await watcher.WatchAsync(p_Token).ConfigureAwait(false);
+        switch (end)
+        {
+            case WatchEnd.ClientGone:
+                m_log.Info("PWClient.exe is gone (closed or crashed): ending the rest of the game.");
+                _ = GameProcesses.KillAll([.. GameProcesses.All, GameProcesses.DiscordStatus], m_log);
+                break;
+            case WatchEnd.ServerGone:
+                m_log.Info("PWServer.exe crashed (or a dedicated server ended): ending the rest of the game.");
+                _ = GameProcesses.KillAll([.. GameProcesses.All, GameProcesses.DiscordStatus], m_log);
+                break;
+            default:
+                m_log.Info("The game didn't start.");
+                _ = GameProcesses.KillAll([GameProcesses.DiscordStatus], m_log);
+                break;
+        }
         _ = ResetServerScripts();
         CloseOtherKillers();
+    }
+
+    private static string FormatExitCode(int? p_Code) => p_Code is int code ? $"0x{code:X8} ({code})" : "unknown";
+
+    /// <summary>Opens the PWKiller window (user mode). Only one window can run (mutex).</summary>
+    public bool StartWindow()
+    {
+        if (!File.Exists(m_paths.PWKillerExe))
+        {
+            m_log.Warn($"{m_paths.PWKillerExe} not found.");
+            return false;
+        }
+        try
+        {
+            using Process? process = Process.Start(new ProcessStartInfo(m_paths.PWKillerExe)
+            {
+                WorkingDirectory = m_paths.ToolsDir,
+                UseShellExecute = false,
+            });
+            return process is not null;
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+        {
+            m_log.Error($"Could not start the PWKiller window: {ex.Message}");
+            return false;
+        }
     }
 
     /// <summary>The "Kill PW processes" button of the launcher: everything at once, and the PWKiller window too.</summary>

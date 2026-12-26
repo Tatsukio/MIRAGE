@@ -42,6 +42,10 @@ class CLoadScreen inherit CDialogWindow
 
 	var bool	m_bShowQuotes, m_bShowLoadingDescription;
 	var int		m_iQuotes;
+	///language code of the quotes (_MIRAGE_QuotesLanguage) and the quote lines in that language, read once per file
+	var string			m_sQuotesLang;
+	var array string	m_asQuotesSEK, m_asQuotesCOM;
+	var bool			m_bQuotesSEKRead, m_bQuotesCOMRead;
 
 	const string	BACKGROUND = "LoadScreen/BackgroundImage";
 	const string	DESCRIPTION = "LoadScreen/ShowMapDescription";
@@ -49,7 +53,7 @@ class CLoadScreen inherit CDialogWindow
 	const string	STARTBUTTON = "LoadScreen/ShowStartButton";
 
 	export constructor()
-		if (!InitFromResource("UI/LoadScreen","LoadScreen")) then
+		if (!InitFromResource("UI/LoadScreen", "LoadScreen")) then
 			return;
 		endif;
 		m_iQuoteCounter = 0;
@@ -72,9 +76,9 @@ class CLoadScreen inherit CDialogWindow
 		m_pxLevelInfoWindow = new CLoadInfoWindow;
 		m_pxLevelInfoWindow^.SetVisible(false);
 		m_pxBackgroundImage^.AddChild(m_pxLevelInfoWindow);
-		m_pxLevelInfoWindow^.SetSize(340 * CGameInst.ms_iUIScaleFactor,680 * CGameInst.ms_iUIScaleFactor);
+		m_pxLevelInfoWindow^.SetSize(340 * CGameInst.ms_iUIScaleFactor, 680 * CGameInst.ms_iUIScaleFactor);
 		var int iOffset = (m_pxDesktop^.GetWidth().ToReal() * 0.05).ToInt();
-		m_pxLevelInfoWindow^.SetPos(m_pxDesktop^.GetWidth() - (340 * CGameInst.ms_iUIScaleFactor) - iOffset,(m_pxDesktop^.GetHeight() / 2) - ((680 * CGameInst.ms_iUIScaleFactor) / 2));
+		m_pxLevelInfoWindow^.SetPos(m_pxDesktop^.GetWidth() - (340 * CGameInst.ms_iUIScaleFactor) - iOffset, (m_pxDesktop^.GetHeight() / 2) - ((680 * CGameInst.ms_iUIScaleFactor) / 2));
 		m_pxLevelInfoWindow^.SetStyle(CFrameWindow.WS_FixedPos | CFrameWindow.WS_Caption);
 
 		m_pxQuote^.SetTextOutline(true);
@@ -89,11 +93,11 @@ class CLoadScreen inherit CDialogWindow
 		m_pxProgressBar^.SetProgress(0.0);
 		m_pxProgressBar^.SetVisible(false);
 
-		SetSize(m_pxDesktop^.GetWidth(),m_pxDesktop^.GetHeight());
-		SetPos(0,0);
+		SetSize(m_pxDesktop^.GetWidth(), m_pxDesktop^.GetHeight());
+		SetPos(0, 0);
 
 		var CConfig xConf;
-		m_iQuotes = xConf.GetSetI("Game/QuotesSetting",3);
+		m_iQuotes = xConf.GetSetI("Game/QuotesSetting", 3);
 		if (m_iQuotes > 3) then m_iQuotes = 3; endif;
 		m_bShowQuotes = m_iQuotes > 0;
 		m_bShowLoadingDescription = xConf.GetSetB("Game/ShowLoadDescription", false);
@@ -133,17 +137,17 @@ class CLoadScreen inherit CDialogWindow
 
 		var CPropDB xLoadingScreenDB;
 		xLoadingScreenDB.Load(CClientWrap.GetUrsRelPath() + "/data/base/scripts/game/misc/LoadingScreens.txt");
-		var string sImage,sTitle,sText,sAudio;
+		var string sImage, sTitle, sText, sAudio;
 		CLocalizer.Get().Translate("_LoadScreen_LoadingGame");
 
 		var ^CPropDB.CNode pxLevelsNode = xLoadingScreenDB.GetRoot().Get("Levels");
 		if (pxLevelsNode != null) then
 			var ^CPropDB.CNode pxLevelNode = pxLevelsNode^.Get(pxLoadScreenInfo^.m_sLevelName);
 			if (pxLevelNode != null) then
-				pxLevelNode^.GetValue("image",sImage);
-				pxLevelNode^.GetValue("title",sTitle);
-				pxLevelNode^.GetValue("text",sText);
-				pxLevelNode^.GetValue("audio",sAudio);
+				pxLevelNode^.GetValue("image", sImage);
+				pxLevelNode^.GetValue("title", sTitle);
+				pxLevelNode^.GetValue("text", sText);
+				pxLevelNode^.GetValue("audio", sAudio);
 			endif;
 		endif;
 		if (sImage.IsEmpty()) then
@@ -171,7 +175,7 @@ class CLoadScreen inherit CDialogWindow
 		if (pxSettingsNode != null) then
 			var ^CPropDB.CNode pxSettingNode = pxSettingsNode^.Get(p_sSetting);
 			if (pxSettingNode != null) then
-				pxSettingNode^.GetValue("image",sResult);
+				pxSettingNode^.GetValue("image", sResult);
 			endif;
 		endif;
 		if (sResult.IsEmpty()) then
@@ -181,8 +185,22 @@ class CLoadScreen inherit CDialogWindow
 		return sResult;
 	endproc;
 
+	///MIRAGE: name color for the player table from the slot's color id (the same id as \{codc<id>} in the old text list).
+	///CLevelInfoClient.GetPlayerColor / GetPlayerColorID are not ready yet when the load screen is built,
+	///so the RGB values come from ACColors.txt ("light" colors, loaded by CUIStateMgr.InitHPColors).
+	proc color GetColorFromId(int p_iColor)
+		var color xColor = {{255, 255, 255, 255}};
+		if (p_iColor < 0 || p_iColor >= 12) then return xColor; endif;
+		var int iR = p_iColor * 3, iG = (p_iColor * 3) + 1, iB = (p_iColor * 3) + 2;
+		xColor.SetRed(CUIStateMgr.Get().GetLightColorValue(iR));
+		xColor.SetGreen(CUIStateMgr.Get().GetLightColorValue(iG));
+		xColor.SetBlue(CUIStateMgr.Get().GetLightColorValue(iB));
+		xColor.SetAlpha(255);
+		return xColor;
+	endproc;
+
 	proc void PrepareMultiplayerData(^CLevelInfo p_pxLevelInfo, ^CMapInfoList.CMapInfo p_pxMapInfo, ref string p_rsImage, ref string p_rsTitle, ref string p_rsText, ref CBitmapPtr p_rpxPreviewPic)
-		var string sLevelName,sMapType,sDescription;
+		var string sLevelName, sMapType, sDescription;
 		if (p_pxMapInfo != null) then
 			sLevelName = p_pxMapInfo^.GetMapName();
 			sMapType = p_pxMapInfo^.GetMapType();
@@ -193,7 +211,6 @@ class CLoadScreen inherit CDialogWindow
 		if (p_pxLevelInfo != null) then
 			var ^CPropDB pxDB = ^(p_pxLevelInfo^.GetGenericData());
 
-			var int iNumPlayers = p_pxLevelInfo^.GetNumPlayers();
 			var ^CPropDB.CNode pxBaseNode = ^((p_pxLevelInfo^.GetGenericData())["Base"]);
 			if (pxBaseNode != null) then
 				if (sLevelName.IsEmpty()) then sLevelName = pxBaseNode^.GetValueS("LevelName"); endif;
@@ -201,15 +218,12 @@ class CLoadScreen inherit CDialogWindow
 				if (sDescription.IsEmpty()) then sDescription = pxBaseNode^.GetValueS("Description"); endif;
 			endif;
 
-			var string sResultText = "";
+			var string sResultText;
 
 				// description
 			sResultText += "\\{cogiw_1} " + CLocalizer.Get().Translate(sLevelName) + "\\{cp}\\{br}\\{cogiw_2}" + CLocalizer.Get().Translate(sDescription) + "\\{cp}\\{p}\\{p}";
 
-				// player list
-			if (iNumPlayers > 0) then
-				sResultText += "\\{ps10}";
-			endif;
+				// player list: a table above the description (CLoadInfoWindow.AddPlayer), so the name is centered on the icons
 			var CPlayerSlotID xSlotID;
 			for (xSlotID = CPlayerSlotID.First()) cond (xSlotID <= CPlayerSlotID.Last()) iter (xSlotID.Incr()) do
 				var ^CLevelInfo.CPlayerSlot pxSlot = ^(p_pxLevelInfo^.GetPlayerSlot(xSlotID));
@@ -218,7 +232,7 @@ class CLoadScreen inherit CDialogWindow
 				var string sType = pxSlot^.GetType();
 				if (sType == "invalid") then continue; endif;
 				var int iStartLocation = pxSlot^.GetHeadQuater();
-				var string sHQ = "";
+				var string sHQ;
 				pxSlot^.GetTeam();
 				var int iColor = pxSlot^.GetColor();
 				var string sTribe = pxSlot^.GetTribe();
@@ -227,15 +241,12 @@ class CLoadScreen inherit CDialogWindow
 					if (sName == "AI") then sName = "_UI_PlLiWind_Option_AI"; endif;
 					sName = CLocalizer.Get().Translate(sName);
 				endif;
-				var string sPlayer = sName;
 				var ^CGame pxGame = ^(CGameWrap.GetGame());
-				if (pxGame^.GetAttribInt("RandomColor") == 0) then
-					sPlayer = "\\{codc" + iColor.ToString() + "}" + sName + "\\{/cp}";
-				endif;
+				var bool bUseColor = (pxGame^.GetAttribInt("RandomColor") == 0);
 				if (pxGame^.GetAttribInt("ChooseHQ") == 1) then
-					sHQ = "\\{ii-1;layer hq_icon_" + (iStartLocation + 1).ToString() + "}";
+					sHQ = "hq_icon_" + (iStartLocation + 1).ToString();
 				endif;
-				sResultText += sHQ + "\\{io5}\\{ii-1;layer tribeicon_" + sTribe + "}" + sPlayer + "\\{/cp}\\{br}";
+				m_pxLevelInfoWindow^.AddPlayer(sHQ, "tribeicon_" + sTribe, sName, bUseColor, GetColorFromId(iColor));
 			endfor;
 
 				// write back results
@@ -247,7 +258,7 @@ class CLoadScreen inherit CDialogWindow
 	endproc;
 
 	proc void PrepareCustomMapData(^CLevelInfo p_pxLevelInfo, ^CMapInfoList.CMapInfo p_pxMapInfo, ref string p_rsImage, ref string p_rsTitle, ref string p_rsText, ref string p_rsAudio, ref CBitmapPtr p_rpxPreviewPic)
-		var string sLevelName,sMapType,sDescription;
+		var string sLevelName, sMapType, sDescription;
 		if (p_pxMapInfo != null) then
 			sLevelName = p_pxMapInfo^.GetMapName();
 			sMapType = p_pxMapInfo^.GetMapType();
@@ -258,7 +269,6 @@ class CLoadScreen inherit CDialogWindow
 		if (p_pxLevelInfo != null) then
 			var ^CPropDB pxDB = ^(p_pxLevelInfo^.GetGenericData());
 
-			var int iNumPlayers = p_pxLevelInfo^.GetNumPlayers();
 			var ^CPropDB.CNode pxBaseNode = ^((p_pxLevelInfo^.GetGenericData())["Base"]);
 			if (pxBaseNode != null) then
 				if (sLevelName.IsEmpty()) then sLevelName = pxBaseNode^.GetValueS("LevelName"); endif;
@@ -266,24 +276,21 @@ class CLoadScreen inherit CDialogWindow
 				if (sDescription.IsEmpty()) then sDescription = pxBaseNode^.GetValueS("Description"); endif;
 			endif;
 
-			if (CMirageClnMgr.Get().IsCustomMapSetting(sLevelName,"PreviewImage")) then
+			if (CMirageClnMgr.Get().IsCustomMapSetting(sLevelName, "PreviewImage")) then
 				p_rpxPreviewPic = CMultiPlayerClientMgr.Get().GetMapData()^.GetImage();
 			endif;
 
-			var string sResultText = "";
+			var string sResultText;
 
 				// description
-			if (CMirageClnMgr.Get().IsCustomMapSetting(sLevelName,DESCRIPTION)) then
+			if (CMirageClnMgr.Get().IsCustomMapSetting(sLevelName, DESCRIPTION)) then
 				sResultText += "\\{cogiw_1} " + CLocalizer.Get().Translate(sLevelName) + "\\{cp}\\{br}\\{cogiw_2}" + CLocalizer.Get().Translate(sDescription) + "\\{cp}\\{p}\\{p}";
 			endif;
 
-				// player list
-			if (CMirageClnMgr.Get().IsCustomMapSetting(sLevelName,"LoadScreen/ShowPlayers")) then
-				if (iNumPlayers > 0) then
-					sResultText += "\\{ps10}";
-				endif;
+				// player list: a table above the description (CLoadInfoWindow.AddPlayer), so the name is centered on the icons
+			if (CMirageClnMgr.Get().IsCustomMapSetting(sLevelName, "LoadScreen/ShowPlayers")) then
 				var CPlayerSlotID xSlotID;
-				var int iSlotID = 0;
+				var int iSlotID;
 				for (xSlotID = CPlayerSlotID.First()) cond (xSlotID <= CPlayerSlotID.Last()) iter (xSlotID.Incr()) do
 					var ^CLevelInfo.CPlayerSlot pxSlot = ^(p_pxLevelInfo^.GetPlayerSlot(xSlotID));
 					if (pxSlot == null) then iSlotID++; continue; endif;
@@ -294,30 +301,27 @@ class CLoadScreen inherit CDialogWindow
 					var int iShowStats = pxStatsNode^.GetValueI("ShowStatistics");
 					if (iShowStats == 0) then iSlotID++; continue; endif;
 					var int iStartLocation = pxSlot^.GetHeadQuater();
-					var string sHQ = "";
+					var string sHQ;
 					pxSlot^.GetTeam();
 					var int iColor = pxSlot^.GetColor();
 					var string sTribe = pxSlot^.GetTribe();
 					var string sName = pxSlot^.GetName();
 					if (pxSlot^.IsAIPlayer() && sName == "AI") then sName = "_UI_PlLiWind_Option_AI"; endif;
 					sName = CLocalizer.Get().Translate(sName);
-//						if(pxSlot^.IsAIPlayer())then sName = sName + " [AI]"; endif;
-					var string sPlayer = sName;
+//						if (pxSlot^.IsAIPlayer()) then sName = sName + " [AI]"; endif;
 					var ^CGame pxGame = ^(CGameWrap.GetGame());
-					if (pxGame^.GetAttribInt("RandomColor") == 0 || CMirageClnMgr.Get().GetCustomMapPlayerSettingBool(sLevelName,iStartLocation,"Color")) then
-						sPlayer = "\\{codc" + iColor.ToString() + "}" + sName + "\\{/cp}";
-					endif;
+					var bool bUseColor = (pxGame^.GetAttribInt("RandomColor") == 0 || CMirageClnMgr.Get().GetCustomMapPlayerSettingBool(sLevelName, iStartLocation, "Color"));
 					if (pxGame^.GetAttribInt("ChooseHQ") == 1) then
-						sHQ = "\\{ii-1;layer hq_icon_" + (iStartLocation + 1).ToString() + "}";
+						sHQ = "hq_icon_" + (iStartLocation + 1).ToString();
 					endif;
-					sResultText += sHQ + "\\{io5}\\{ii-1;layer tribeicon_" + sTribe + "}" + sPlayer + "\\{/cp}\\{br}";
+					m_pxLevelInfoWindow^.AddPlayer(sHQ, "tribeicon_" + sTribe, sName, bUseColor, GetColorFromId(iColor));
 					iSlotID++;
 				endfor;
 			endif;
 
 				// diary
-			if (CMirageClnMgr.Get().IsCustomMapSetting(sLevelName,HERODIARY)) then
-				GetLoadingScreenDataFromDB(p_rsImage,p_rsTitle,p_rsText,p_rsAudio);
+			if (CMirageClnMgr.Get().IsCustomMapSetting(sLevelName, HERODIARY)) then
+				GetLoadingScreenDataFromDB(p_rsImage, p_rsTitle, p_rsText, p_rsAudio);
 				sResultText += p_rsText;
 			else
 				p_rsImage = GetBackgroundImageForSettingFromDB(p_pxLevelInfo^.GetLevelSetting());
@@ -329,68 +333,69 @@ class CLoadScreen inherit CDialogWindow
 		endif;
 	endproc;
 
-	proc void PrepareSingleplayerData(ref string p_rsImage, ref string p_rsTitle, ref string p_rsText,ref string p_rsAudio)
-		GetLoadingScreenDataFromDB(p_rsImage,p_rsTitle,p_rsText,p_rsAudio);
+	proc void PrepareSingleplayerData(ref string p_rsImage, ref string p_rsTitle, ref string p_rsText, ref string p_rsAudio)
+		GetLoadingScreenDataFromDB(p_rsImage, p_rsTitle, p_rsText, p_rsAudio);
 	endproc;
 
-	proc bool PrepareInfoData(ref bool p_rbIsMultiplayer, ref string p_rsImage, ref string p_rsTitle, ref string p_rsText,ref string p_rsAudio, ref CBitmapPtr p_rpxPreviewPic)
+	proc bool PrepareInfoData(ref bool p_rbIsMultiplayer, ref string p_rsImage, ref string p_rsTitle, ref string p_rsText, ref string p_rsAudio, ref CBitmapPtr p_rpxPreviewPic)
 
 		var ^CUIStateMgr.CLoadScreenInfo pxLoadScreenInfo = ^(CUIStateMgr.Get().GetLoadScreenInfo());
 		var ^CMapInfoList pxMapInfoList;
 		var ^CMapInfoList.CMapInfo pxMapInfo;
 		var ^CLevelInfo pxLevelInfo;
 
-		var bool bIsCustomMap = false;
+		var bool bIsCustomMap;
 		var int iGameType = pxLoadScreenInfo^.m_iGameType;
+		m_pxLevelInfoWindow^.ClearPlayers();
 
-		KLog.LogSpam("UI.LoadScreen","" + pxLoadScreenInfo^.ToString());
+		KLog.LogSpam("UI.LoadScreen", "" + pxLoadScreenInfo^.ToString());
 		//Getting new MapName because pxLoadScreenInfo^.m_sLevelName without spaces and with all letters are small
 		if (iGameType == CUIStateMgr.CLoadScreenInfo.LOADSCR_MULTIPLAYER) then
 			pxMapInfoList = CMultiPlayerClientMgr.Get().GetMapInfoList();
 			pxMapInfo = pxMapInfoList^.GetMapInfo_CheckSumme(pxLoadScreenInfo^.m_sLevelCheckSumme);
-			bIsCustomMap = CMirageClnMgr.Get().IsCustomMapSetting(pxMapInfo^.GetMapName(),"LoadScreen");
+			bIsCustomMap = CMirageClnMgr.Get().IsCustomMapSetting(pxMapInfo^.GetMapName(), "LoadScreen");
 		endif;
 
 		if (iGameType == CUIStateMgr.CLoadScreenInfo.LOADSCR_SINGLEPLAYER) then
-			KLog.LogSpam("UI.LoadScreen","SINGLEPLAYERGAME");
-			PrepareSingleplayerData(p_rsImage,p_rsTitle,p_rsText,p_rsAudio);
+			KLog.LogSpam("UI.LoadScreen", "SINGLEPLAYERGAME");
+			PrepareSingleplayerData(p_rsImage, p_rsTitle, p_rsText, p_rsAudio);
 			p_rbIsMultiplayer = false;
 		elseif (iGameType == CUIStateMgr.CLoadScreenInfo.LOADSCR_MULTIPLAYER && bIsCustomMap) then
-			KLog.LogSpam("UI.LoadScreen","CUSTOMAPGAME");
+			KLog.LogSpam("UI.LoadScreen", "CUSTOMAPGAME");
 			pxLevelInfo = ^(CGameWrap.GetClient().GetLevelPreview());
-			PrepareCustomMapData(pxLevelInfo,pxMapInfo,p_rsImage,p_rsTitle,p_rsText,p_rsAudio,p_rpxPreviewPic);
-			var bool bCustomPreview = CMirageClnMgr.Get().IsCustomMapSetting(pxMapInfo^.GetMapName(),"PreviewImage");
+			PrepareCustomMapData(pxLevelInfo, pxMapInfo, p_rsImage, p_rsTitle, p_rsText, p_rsAudio, p_rpxPreviewPic);
+			var bool bCustomPreview = CMirageClnMgr.Get().IsCustomMapSetting(pxMapInfo^.GetMapName(), "PreviewImage");
 			//!bCustomPreview set singleplayer type PreviewImage layout
 			//else set multiplayer type PreviewImage layout
 			p_rbIsMultiplayer = !bCustomPreview;
 		elseif (iGameType == CUIStateMgr.CLoadScreenInfo.LOADSCR_MULTIPLAYER) then
-			KLog.LogSpam("UI.LoadScreen","MULTIPLAYERGAME");
+			KLog.LogSpam("UI.LoadScreen", "MULTIPLAYERGAME");
 			pxLevelInfo = ^(CGameWrap.GetClient().GetLevelPreview());
-			PrepareMultiplayerData(pxLevelInfo,pxMapInfo,p_rsImage,p_rsTitle,p_rsText,p_rpxPreviewPic);
+			PrepareMultiplayerData(pxLevelInfo, pxMapInfo, p_rsImage, p_rsTitle, p_rsText, p_rpxPreviewPic);
 			p_rbIsMultiplayer = true;
 		elseif (iGameType == CUIStateMgr.CLoadScreenInfo.LOADSCR_SAVEGAME) then
-			KLog.LogSpam("UI.LoadScreen","SAVEGAME");
+			KLog.LogSpam("UI.LoadScreen", "SAVEGAME");
 			pxMapInfoList = CMirageClnMgr.Get().GetSaveMapList();
 			pxMapInfo = pxMapInfoList^.GetMapInfo_CheckSumme(pxLoadScreenInfo^.m_sLevelCheckSumme);
 			if (pxMapInfo != null) then
 				pxLevelInfo = ^(pxMapInfo^.GetLevelInfo());
 				if (pxLevelInfo != null) then
-					bIsCustomMap = CMirageClnMgr.Get().IsCustomMapSetting(pxMapInfo^.GetMapName(),"LoadScreen");
+					bIsCustomMap = CMirageClnMgr.Get().IsCustomMapSetting(pxMapInfo^.GetMapName(), "LoadScreen");
 					if (!pxLevelInfo^.IsMultiplayer()) then
-						KLog.LogSpam("UI.LoadScreen","SINGLEPLAYER SAVEGAME");
-						PrepareSingleplayerData(p_rsImage,p_rsTitle,p_rsText,p_rsAudio);
+						KLog.LogSpam("UI.LoadScreen", "SINGLEPLAYER SAVEGAME");
+						PrepareSingleplayerData(p_rsImage, p_rsTitle, p_rsText, p_rsAudio);
 						p_rbIsMultiplayer = false;
 					elseif (pxLevelInfo^.IsMultiplayer() && bIsCustomMap) then // CUSTOM map savegame
-						KLog.LogSpam("UI.LoadScreen","CUSTOMMAP SAVEGAME");
-						PrepareCustomMapData(pxLevelInfo,pxMapInfo,p_rsImage,p_rsTitle,p_rsText,p_rsAudio,p_rpxPreviewPic);
-						var bool bCustomPreview = CMirageClnMgr.Get().IsCustomMapSetting(pxMapInfo^.GetMapName(),"PreviewImage");
+						KLog.LogSpam("UI.LoadScreen", "CUSTOMMAP SAVEGAME");
+						PrepareCustomMapData(pxLevelInfo, pxMapInfo, p_rsImage, p_rsTitle, p_rsText, p_rsAudio, p_rpxPreviewPic);
+						var bool bCustomPreview = CMirageClnMgr.Get().IsCustomMapSetting(pxMapInfo^.GetMapName(), "PreviewImage");
 						//!bCustomPreview set singleplayer type PreviewImage layout
 						//else set multiplayer type PreviewImage layout
 						p_rbIsMultiplayer = !bCustomPreview;
 					else // multiplayer savegame
-						KLog.LogSpam("UI.LoadScreen","MULTIPLAYER SAVEGAME");
+						KLog.LogSpam("UI.LoadScreen", "MULTIPLAYER SAVEGAME");
 						p_rbIsMultiplayer = true;
-						PrepareMultiplayerData(pxLevelInfo,pxMapInfo,p_rsImage,p_rsTitle,p_rsText,p_rpxPreviewPic);
+						PrepareMultiplayerData(pxLevelInfo, pxMapInfo, p_rsImage, p_rsTitle, p_rsText, p_rpxPreviewPic);
 					endif;
 				endif;
 			endif;
@@ -398,7 +403,7 @@ class CLoadScreen inherit CDialogWindow
 			// suppress audio on loading game because there is no continue button
 			p_rsAudio.Empty();
 		else // LOADSCR_INVALID or LOADSCR_EMPTY
-			KLog.LogSpam("UI.LoadScreen","IVALID OR EMPTY");
+			KLog.LogSpam("UI.LoadScreen", "IVALID OR EMPTY");
 		endif;
 
 		if (p_rsImage.IsEmpty()) then
@@ -411,11 +416,11 @@ class CLoadScreen inherit CDialogWindow
 
 	export proc bool Init(string p_sTask, int p_iReturnState)
 		var procref<bool> xInvalid;
-		return Init(p_sTask,p_iReturnState,xInvalid);
+		return Init(p_sTask, p_iReturnState, xInvalid);
 	endproc;
 
 	export proc bool Init(string p_sTask, int p_iReturnState, procref<bool> p_xCallBack)
-		KLog.LogSpam("UI.LoadScreen","p_sTask=" + p_sTask + " p_iReturnState=" + p_iReturnState.ToString());
+		KLog.LogSpam("UI.LoadScreen", "p_sTask=" + p_sTask + " p_iReturnState=" + p_iReturnState.ToString());
 
 		var ^CUIStateMgr.CLoadScreenInfo pxLoadScreenInfo = ^(CUIStateMgr.Get().GetLoadScreenInfo());
 
@@ -423,16 +428,16 @@ class CLoadScreen inherit CDialogWindow
 		m_sLevelName = pxLoadScreenInfo^.m_sLevelName;
 		m_iReturnState = p_iReturnState;
 		if (p_sTask == "ShuttingServer") then
-			CWindowMgr.Get().BringWindowToTop(this,true);
-			m_iShutTimer = SetTimer(REFRESHTIME_SERVERSHUT,true);
+			CWindowMgr.Get().BringWindowToTop(this, true);
+			m_iShutTimer = SetTimer(REFRESHTIME_SERVERSHUT, true);
 			m_pxLevelInfoWindow^.SetVisible(false);
 			m_pxLevelInfoWindow^.SetCaption("TODO ShutDown Server");
 		elseif (p_sTask == "StartingServer") then
 			CClientWrap.StartLocalServer();
-			CWindowMgr.Get().BringWindowToTop(this,true);
+			CWindowMgr.Get().BringWindowToTop(this, true);
 
-			var string sImage,sTitle,sText,sAudio;
-			GetLoadingScreenDataFromDB(sImage,sTitle,sText,sAudio);
+			var string sImage, sTitle, sText, sAudio;
+			GetLoadingScreenDataFromDB(sImage, sTitle, sText, sAudio);
 
 			m_pxLevelInfoWindow^.SetVisible(false);
 			m_pxLevelInfoWindow^.SetCaption("TODO StartUp Server");
@@ -444,21 +449,21 @@ class CLoadScreen inherit CDialogWindow
 				m_pxQuote^.SetText(asQuote[1]);
 			endif;
 
-			m_iServerTimer = SetTimer(REFRESHTIME_SERVERSTART,true);
-			m_iQuoteTimer = SetTimer(REFRESHTIME_QUOTES,true);
+			m_iServerTimer = SetTimer(REFRESHTIME_SERVERSTART, true);
+			m_iQuoteTimer = SetTimer(REFRESHTIME_QUOTES, true);
 
 		elseif (p_sTask == "StartingNetworkServer") then
 			var ^CUIStateMgr.CLoadScreenInfo pxLoadScreenInfo = ^(CUIStateMgr.Get().GetLoadScreenInfo());
 
 			var int iPort = 1905;
 			if (!CGameWrap.IsGameSpyGame() && m_iReturnState == CUIStateMgr.STATE_NEWMULTIPLAYERLOBBY) then
-				var int iTmp = CClientWrap.GetUserProfileValueI("Multiplayer/Port",-1);
+				var int iTmp = CClientWrap.GetUserProfileValueI("Multiplayer/Port", -1);
 				if (iTmp >= 1024 && iTmp <= 65535) then
 					iPort = iTmp;
 				endif;
 			endif;
 			CGameWrap.StartNetworkServer(iPort);
-			CWindowMgr.Get().BringWindowToTop(this,true);
+			CWindowMgr.Get().BringWindowToTop(this, true);
 
 			m_pxLevelInfoWindow^.SetVisible(false);
 			m_pxLevelInfoWindow^.SetCaption("TODO StartUp Server");
@@ -470,19 +475,19 @@ class CLoadScreen inherit CDialogWindow
 				m_pxQuote^.SetText(asQuote[1]);
 			endif;
 
-			m_iServerTimer = SetTimer(REFRESHTIME_SERVERSTART,true);
-			m_iQuoteTimer = SetTimer(REFRESHTIME_QUOTES,true);
+			m_iServerTimer = SetTimer(REFRESHTIME_SERVERSTART, true);
+			m_iQuoteTimer = SetTimer(REFRESHTIME_QUOTES, true);
 
 		elseif (p_sTask == "StartingServerAndStartingGame") then
 			CClientWrap.StartLocalServer();
-			CWindowMgr.Get().BringWindowToTop(this,true);
+			CWindowMgr.Get().BringWindowToTop(this, true);
 
-			var string sImage,sTitle,sText,sAudio;
+			var string sImage, sTitle, sText, sAudio;
 			var CBitmapPtr pxPreviewPic;
 			var bool bIsMultiplayer;
-			PrepareInfoData(bIsMultiplayer,sImage,sTitle,sText,sAudio,pxPreviewPic);
+			PrepareInfoData(bIsMultiplayer, sImage, sTitle, sText, sAudio, pxPreviewPic);
 
-			m_pxLevelInfoWindow^.SetVisible(!sText.IsEmpty());
+			m_pxLevelInfoWindow^.SetVisible(!sText.IsEmpty() || m_pxLevelInfoWindow^.HasPlayers());
 			m_pxLevelInfoWindow^.SetCaption(sTitle);
 			m_pxLevelInfoWindow^.SetText(sText);
 			if (pxPreviewPic.IsNotNull()) then
@@ -493,7 +498,7 @@ class CLoadScreen inherit CDialogWindow
 			m_pxBackgroundImage^.SetBitmap(sImage);
 			if (!m_bAudioAlreadyStarted && !sAudio.IsEmpty()) then
 				ActivateJournalSound(sAudio);
-				m_iJournalSoundTimer = SetTimer(REFRESHTIME_JOURNALSOUND,true);
+				m_iJournalSoundTimer = SetTimer(REFRESHTIME_JOURNALSOUND, true);
 			endif;
 
 			m_pxProgressBar^.SetProgress(0.0);
@@ -505,18 +510,18 @@ class CLoadScreen inherit CDialogWindow
 				m_pxQuote^.SetText(asQuote[1]);
 			endif;
 
-			m_iServerAndGameStartTimer = SetTimer(REFRESHTIME_SERVERSTARTANDGAMESTART,true);
-			m_iQuoteTimer = SetTimer(REFRESHTIME_QUOTES,true);
+			m_iServerAndGameStartTimer = SetTimer(REFRESHTIME_SERVERSTARTANDGAMESTART, true);
+			m_iQuoteTimer = SetTimer(REFRESHTIME_QUOTES, true);
 
 		elseif (p_sTask == "StartingGame") then
-			CWindowMgr.Get().BringWindowToTop(this,true);
+			CWindowMgr.Get().BringWindowToTop(this, true);
 
-			var string sImage,sTitle,sText,sAudio;
+			var string sImage, sTitle, sText, sAudio;
 			var CBitmapPtr pxPreviewPic;
 			var bool bIsMultiplayer;
-			PrepareInfoData(bIsMultiplayer,sImage,sTitle,sText,sAudio,pxPreviewPic);
+			PrepareInfoData(bIsMultiplayer, sImage, sTitle, sText, sAudio, pxPreviewPic);
 
-			m_pxLevelInfoWindow^.SetVisible(!sText.IsEmpty());
+			m_pxLevelInfoWindow^.SetVisible(!sText.IsEmpty() || m_pxLevelInfoWindow^.HasPlayers());
 			m_pxLevelInfoWindow^.SetCaption(sTitle);
 			m_pxLevelInfoWindow^.SetText(sText);
 			if (pxPreviewPic.IsNotNull()) then
@@ -527,7 +532,7 @@ class CLoadScreen inherit CDialogWindow
 			m_pxBackgroundImage^.SetBitmap(sImage);
 			if (!m_bAudioAlreadyStarted && !sAudio.IsEmpty()) then
 				ActivateJournalSound(sAudio);
-				m_iJournalSoundTimer = SetTimer(REFRESHTIME_JOURNALSOUND,true);
+				m_iJournalSoundTimer = SetTimer(REFRESHTIME_JOURNALSOUND, true);
 			endif;
 
 			m_pxProgressBar^.SetProgress(0.0);
@@ -539,8 +544,8 @@ class CLoadScreen inherit CDialogWindow
 				m_pxQuote^.SetText(asQuote[1]);
 			endif;
 
-			m_iGameStartTimer = SetTimer(REFRESHTIME_GAMESTART,true);
-			m_iQuoteTimer = SetTimer(REFRESHTIME_QUOTES,true);
+			m_iGameStartTimer = SetTimer(REFRESHTIME_GAMESTART, true);
+			m_iQuoteTimer = SetTimer(REFRESHTIME_QUOTES, true);
 
 		endif;
 		return true;
@@ -548,7 +553,7 @@ class CLoadScreen inherit CDialogWindow
 
 	proc bool OnTimer(int p_iTimerID)
 		if (p_iTimerID == m_iServerTimer || p_iTimerID == m_iServerAndGameStartTimer) then
-			KLog.LogSpam("UI.LoadScreen","timer m_iServerTimer m_iServerAndGameStartTimer");
+			KLog.LogSpam("UI.LoadScreen", "timer m_iServerTimer m_iServerAndGameStartTimer");
 			if (CGameWrap.GetClient().GetPlayerSlotID().IsValid()) then
 				UnsetTimer(p_iTimerID);
 				if (p_iTimerID != m_iServerAndGameStartTimer) then
@@ -580,14 +585,14 @@ class CLoadScreen inherit CDialogWindow
 			endif;
 		//client is ready for starting game
 		elseif (p_iTimerID == m_iGameStartTimer) then
-			KLog.LogSpam("UI.LoadScreen","timer m_iGameStartTimer");
+			KLog.LogSpam("UI.LoadScreen", "timer m_iGameStartTimer");
 
 			var ^CInGameScreen pxIngameScreen = CUIStateMgr.Get().GetInGameScreen();
 			if ((pxIngameScreen != null && pxIngameScreen^.GetGameActive()) || (m_pxProgressBar != null && m_pxProgressBar^.GetProgress() >= 1.0f)) then
-				KLog.LogSpam("UI.LoadScreen","Loading Done");
+				KLog.LogSpam("UI.LoadScreen", "Loading Done");
 				UnsetTimer(p_iTimerID);
 
-				var string sLevelName,sMapName;
+				var string sLevelName, sMapName;
 				var bool bIsMultiplayer, bIsSaveGame;
 				var ^CLevelInfo pxLevelInfo = ^(CGameWrap.GetClient().GetLevelInfo());
 				if (pxLevelInfo != null) then
@@ -600,7 +605,7 @@ class CLoadScreen inherit CDialogWindow
 						sLevelName = pxBaseNode^.GetValueS("LevelName");
 						sMapName = sLevelName;
 						sLevelName.MakeLower();
-						sLevelName.Replace(" ","_");
+						sLevelName.Replace(" ", "_");
 						pxBaseNode^.GetValueS("MapType");
 					endif;
 				endif;
@@ -612,7 +617,7 @@ class CLoadScreen inherit CDialogWindow
 					if (CUIMgr.MakroRunning()) then
 						OnContinue();
 					endif;
-				elseif (!sLevelName.IsEmpty() && bIsMultiplayer && !bIsSaveGame && (CMirageClnMgr.Get().IsCustomMapSetting(sMapName,STARTBUTTON))) then
+				elseif (!sLevelName.IsEmpty() && bIsMultiplayer && !bIsSaveGame && (CMirageClnMgr.Get().IsCustomMapSetting(sMapName, STARTBUTTON))) then
 					m_pxReadyButtonBackground^.SetDisabled(false);
 					m_pxReadyButtonBackground^.SetVisible(true);
 					SetDefButtonOk(m_pxReadyButton);
@@ -621,15 +626,15 @@ class CLoadScreen inherit CDialogWindow
 					endif;
 				else
 					m_pxReadyButtonBackground^.SetVisible(false);
-					m_iWaitForReadyTimer = SetTimer(REFRESHTIME_WAITFORREADY,true);
+					m_iWaitForReadyTimer = SetTimer(REFRESHTIME_WAITFORREADY, true);
 					CGameWrap.ClientReadyForGame(true);
 				endif;
 			endif;
 		//Waiting for the other clients to synchron start the game
 		elseif (p_iTimerID == m_iWaitForReadyTimer) then
-			KLog.LogSpam("UI.LoadScreen","timer m_iWaitForReadyTimer");
+			KLog.LogSpam("UI.LoadScreen", "timer m_iWaitForReadyTimer");
 			if (CGameWrap.LetTheGamesBegin()) then
-				KLog.LogSpam("UI.LoadScreen","LetTheGamesBegin");
+				KLog.LogSpam("UI.LoadScreen", "LetTheGamesBegin");
 				UnsetTimer(p_iTimerID);
 				Destroy();
 				if (!m_xCallBack.IsNull()) then
@@ -641,7 +646,7 @@ class CLoadScreen inherit CDialogWindow
 				endif;
 			endif;
 		elseif (p_iTimerID == m_iShutTimer) then
-			KLog.LogSpam("UI.LoadScreen","timer m_iShutTimer");
+			KLog.LogSpam("UI.LoadScreen", "timer m_iShutTimer");
 			UnsetTimer(p_iTimerID);
 			Destroy();
 			if (!m_xCallBack.IsNull()) then
@@ -672,7 +677,7 @@ class CLoadScreen inherit CDialogWindow
 	endproc;
 
 	export proc void SetProgress(real p_fProgress, string p_sDescription)
-		KLog.LogSpam("UI.LoadScreen","SetProgress(" + p_fProgress.ToString() + ", " + p_sDescription + ")");
+		KLog.LogSpam("UI.LoadScreen", "SetProgress(" + p_fProgress.ToString() + ", " + p_sDescription + ")");
 		if (m_pxProgressBar == null) then endif;
 		if (m_pxLoadingDescription == null) then endif;
 		if (m_pxProgressBar == null || m_pxLoadingDescription == null) then return; endif;
@@ -684,53 +689,118 @@ class CLoadScreen inherit CDialogWindow
 		endif;
 	endproc;
 
-	export proc bool GetRandomQuote(ref array string p_rasQuote)
-		if (!m_bShowQuotes) then return false; endif;
-		var string sQuoteFile;
-		if (m_iQuotes == 1) then
-			sQuoteFile = CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/misc/quotes_community.txt";
-		elseif (m_iQuotes == 2) then
-			sQuoteFile = CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/misc/quotes.txt";
-		else
-			if ((Random.GetInt() % 2) == 1) then
-				sQuoteFile = CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/misc/quotes.txt";
-			else
-				sQuoteFile = CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/misc/quotes_community.txt";
+	///Language of the quotes: _MIRAGE_QuotesLanguage of the current locale (cz de fr hu it pl ru uk zh), "uk" if missing
+	proc string GetQuotesLanguage()
+		if (m_sQuotesLang.IsEmpty()) then
+			m_sQuotesLang = CLocalizer.Get().Translate("_MIRAGE_QuotesLanguage");
+			m_sQuotesLang.TrimLeft();
+			m_sQuotesLang.TrimRight();
+			if (m_sQuotesLang.GetLength() != 2) then
+				m_sQuotesLang = "uk";
 			endif;
 		endif;
-		if (!Filesystem.FileExists(sQuoteFile)) then return false; endif;
+		return m_sQuotesLang;
+	endproc;
+
+	///Reads the lines ("lang<TAB>author<TAB>text") of one quote file in the quotes language.
+	///No line in that language: the "uk" lines; none of those either: all lines.
+	proc void ReadQuoteLines(string p_sFile, ref array string p_rasLines)
+		p_rasLines = 0;
+		if (!Filesystem.FileExists(p_sFile)) then return; endif;
+		var string sLang = GetQuotesLanguage();
+		var array string asUK, asAll;
 		var Filesystem.CFile xFile;
-		xFile.OpenRead(sQuoteFile);
-		var array string asLines;
+		xFile.OpenRead(p_sFile);
 		while (!xFile.EndOfFile()) do
-			asLines.AddEntry(xFile.GetLn());
+			var string sLine = xFile.GetLn();
+			sLine.TrimRight();
+			var int iTab = sLine.Find("\t");
+			if (iTab <= 0) then continue; endif;
+			var string sLineLang = sLine.Left(iTab);
+			if (sLineLang.GetLength() > 2) then
+				//UTF-8 BOM in front of the first line
+				sLineLang = sLineLang.Right(2);
+			endif;
+			if (sLineLang == sLang) then
+				p_rasLines.AddEntry(sLine);
+			endif;
+			if (sLineLang == "uk") then
+				asUK.AddEntry(sLine);
+			endif;
+			asAll.AddEntry(sLine);
 		endwhile;
 		xFile.Close();
-		if (asLines.NumEntries() <= 0) then return false; endif;
-		var int iRandom = Random.GetInt() % asLines.NumEntries();
-		var string sLine = asLines[iRandom];
-		sLine.Split(p_rasQuote,"\t",true);
+		var int i;
+		if (p_rasLines.NumEntries() <= 0) then
+			for (i = 0) cond (i < asUK.NumEntries()) iter (i++) do
+				p_rasLines.AddEntry(asUK[i]);
+			endfor;
+		endif;
+		if (p_rasLines.NumEntries() <= 0) then
+			for (i = 0) cond (i < asAll.NumEntries()) iter (i++) do
+				p_rasLines.AddEntry(asAll[i]);
+			endfor;
+		endif;
+	endproc;
+
+	export proc bool GetRandomQuote(ref array string p_rasQuote)
+		if (!m_bShowQuotes) then return false; endif;
+		var bool bCommunity;
+		if (m_iQuotes == 1) then
+			bCommunity = true;
+		elseif (m_iQuotes == 2) then
+			bCommunity = false;
+		else
+			bCommunity = (Random.GetInt() % 2) != 1;
+		endif;
+		var string sPath = CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/misc/";
+		if (bCommunity && !m_bQuotesCOMRead) then
+			ReadQuoteLines(sPath + "quotes_community.txt", m_asQuotesCOM);
+			m_bQuotesCOMRead = true;
+		elseif (!bCommunity && !m_bQuotesSEKRead) then
+			ReadQuoteLines(sPath + "quotes.txt", m_asQuotesSEK);
+			m_bQuotesSEKRead = true;
+		endif;
+		var int iCount;
+		if (bCommunity) then
+			iCount = m_asQuotesCOM.NumEntries();
+		else
+			iCount = m_asQuotesSEK.NumEntries();
+		endif;
+		if (iCount <= 0) then return false; endif;
+		var int iRandom = Random.GetInt() % iCount;
+		var string sLine;
+		if (bCommunity) then
+			sLine = m_asQuotesCOM[iRandom];
+		else
+			sLine = m_asQuotesSEK[iRandom];
+		endif;
+		sLine.Split(p_rasQuote, "\t", true);
+		if (p_rasQuote.NumEntries() == 2) then
+			//no author: the speaker is part of the text
+			p_rasQuote[0].Empty();
+			return true;
+		endif;
 		if (p_rasQuote.NumEntries() != 3) then return false; endif;
 		p_rasQuote.DeleteEntry(0);
-		p_rasQuote[1].Delete(p_rasQuote[1].GetLength() - 2,2);
 		return true;
 	endproc;
 
 	export proc bool OnContinue()
-		KLog.LogSpam("UI.LoadScreen","OnContinue");
+		KLog.LogSpam("UI.LoadScreen", "OnContinue");
 		m_pxReadyButtonBackground^.SetDisabled(true);
 		SetDefButtonOk(null);
 
 		DeactivateJournalSound();
 
 		CGameWrap.ClientReadyForGame(true);
-		m_iWaitForReadyTimer = SetTimer(REFRESHTIME_WAITFORREADY,true);
+		m_iWaitForReadyTimer = SetTimer(REFRESHTIME_WAITFORREADY, true);
 		return true;
 	endproc;
 
 	proc void ActivateJournalSound(string p_sSound)
 		CMusicMgr.OnStartJournalSound();
-		m_hSoundHandle = CGameWrap.GetSoundEventMgrClient().PlayGlobalSound(p_sSound,CSoundMgrCln.SOUND_VOLTRACK_GLOBAL,0);
+		m_hSoundHandle = CGameWrap.GetSoundEventMgrClient().PlayGlobalSound(p_sSound, CSoundMgrCln.SOUND_VOLTRACK_GLOBAL, 0);
 		m_bAudioAlreadyStarted = true;
 	endproc;
 
@@ -750,15 +820,27 @@ class CLoadInfoWindow inherit CFrameWindow
 	var ^CStaticCtrlEx	m_pxPicBackground;
 	var bool			m_bIsMPLayout;
 
+	// player table (AddPlayer): one row per player, columns HQ number, tribe icon, name
+	var array ^CStaticCtrlEx	m_apxPlayerHQ;		// null if the game has no HQ choice
+	var array ^CStaticCtrlEx	m_apxPlayerTribe;
+	var array ^CStaticCtrlEx	m_apxPlayerName;
+	var int						m_iPlayerHQWidth;		// widest HQ icon (0: no HQ column)
+	var int						m_iPlayerTribeWidth;	// widest tribe icon
+	var int						m_iPlayerRowHeight;		// highest icon
+
+	const int	PLAYER_ROW_GAP = 4;		// space between two rows (* UI scale)
+	const int	PLAYER_COL_GAP = 5;		// space between two columns (* UI scale), was \\{io5}
+	const int	PLAYER_TABLE_GAP = 10;	// space between table and description (* UI scale), was \\{ps10}
+
 	const string	HIDEPREVIEW = "LoadScreen/HidePreviewImage";
 
 	export constructor()
 		m_pxPicBackground = new CStaticCtrlEx;
-		m_pxPicBackground^.SetSize(232 * CGameInst.ms_iUIScaleFactor,232 * CGameInst.ms_iUIScaleFactor);
+		m_pxPicBackground^.SetSize(232 * CGameInst.ms_iUIScaleFactor, 232 * CGameInst.ms_iUIScaleFactor);
 		AddChild(m_pxPicBackground);
 
 		m_pxPicForeground = new CStaticCtrlEx;
-		m_pxPicForeground^.SetSize(232 * CGameInst.ms_iUIScaleFactor,232 * CGameInst.ms_iUIScaleFactor);
+		m_pxPicForeground^.SetSize(232 * CGameInst.ms_iUIScaleFactor, 232 * CGameInst.ms_iUIScaleFactor);
 		AddChild(m_pxPicForeground);
 
 		m_pxTextbox = new CUIFloatBox;
@@ -769,26 +851,112 @@ class CLoadInfoWindow inherit CFrameWindow
 		SetMPLayout(true);
 	endconstructor;
 
-	export destructor()
-	enddestructor;
 
 	export proc bool OnResize()
 		var int iWidth = GetFrameWidth();
 		var int iHeight = GetFrameHeight();
 
+		var int iTop;
+		var int iBottom = 20 * CGameInst.ms_iUIScaleFactor;
 		if (m_bIsMPLayout) then
 			var int iOffset = ((iWidth - 232 * CGameInst.ms_iUIScaleFactor) / 2);
-			m_pxPicBackground^.SetPos(iOffset,0);
-			m_pxPicForeground^.SetPos(iOffset,0);
-
-			m_pxTextbox^.SetPos(0,252 * CGameInst.ms_iUIScaleFactor);
-			m_pxTextbox^.SetSize(iWidth,iHeight - 252 * CGameInst.ms_iUIScaleFactor);
-		else
-			m_pxTextbox^.SetPos(0,0);
-			m_pxTextbox^.SetSize(iWidth,iHeight - 20 * CGameInst.ms_iUIScaleFactor);
+			m_pxPicBackground^.SetPos(iOffset, 0);
+			m_pxPicForeground^.SetPos(iOffset, 0);
+			iTop = 252 * CGameInst.ms_iUIScaleFactor;
+			iBottom = 0;
 		endif;
 
+		iTop = LayoutPlayers(iTop, iWidth);
+		m_pxTextbox^.SetPos(0, iTop);
+		m_pxTextbox^.SetSize(iWidth, Math.Max(0, iHeight - iTop - iBottom));
+
 		return true;
+	endproc;
+
+	///places the player table at p_iTop; returns where the description starts
+	proc int LayoutPlayers(int p_iTop, int p_iWidth)
+		var int iCount = m_apxPlayerName.NumEntries();
+		if (iCount <= 0) then return p_iTop; endif;
+		var int iScale = CGameInst.ms_iUIScaleFactor;
+		var int iTribeX;
+		if (m_iPlayerHQWidth > 0) then iTribeX = m_iPlayerHQWidth + PLAYER_COL_GAP * iScale; endif;
+		var int iNameX = iTribeX + m_iPlayerTribeWidth + PLAYER_COL_GAP * iScale;
+		var int iY = p_iTop;
+		var int i;
+		for (i = 0) cond (i < iCount) iter (i++) do
+			// icons centered in their cell, name centered on the row (TAV_Center)
+			if (m_apxPlayerHQ[i] != null) then
+				m_apxPlayerHQ[i]^.SetPos((m_iPlayerHQWidth - m_apxPlayerHQ[i]^.GetWidth()) / 2, iY + (m_iPlayerRowHeight - m_apxPlayerHQ[i]^.GetHeight()) / 2);
+			endif;
+			m_apxPlayerTribe[i]^.SetPos(iTribeX + (m_iPlayerTribeWidth - m_apxPlayerTribe[i]^.GetWidth()) / 2, iY + (m_iPlayerRowHeight - m_apxPlayerTribe[i]^.GetHeight()) / 2);
+			m_apxPlayerName[i]^.SetPos(iNameX, iY);
+			m_apxPlayerName[i]^.SetSize(Math.Max(1, p_iWidth - iNameX), m_iPlayerRowHeight);
+			iY += m_iPlayerRowHeight + PLAYER_ROW_GAP * iScale;
+		endfor;
+		return iY - PLAYER_ROW_GAP * iScale + PLAYER_TABLE_GAP * iScale;
+	endproc;
+
+	///a picture from UI/All_def.txt (level -1) as a control of its own size; null if the layer doesn't exist
+	proc ^CStaticCtrlEx NewIcon(string p_sLayer)
+		if (p_sLayer.IsEmpty()) then return null; endif;
+		var ^CCardBitmap pxBmp = CGameInst.GetBitmapMgr().GetBlendBitmap("-1, layer " + p_sLayer);
+		if (pxBmp == null) then return null; endif;
+		var CBitmapPtr pxBitmap = pxBmp^.GetBitmap();
+		if (pxBitmap.IsNull()) then return null; endif;
+		var ^CStaticCtrlEx pxIcon = new CStaticCtrlEx;
+		pxIcon^.SetSize(pxBitmap.GetBitmap()^.GetWidth(), pxBitmap.GetBitmap()^.GetHeight());
+		pxIcon^.SetBitmap(pxBitmap);
+		AddChild(pxIcon);
+		return pxIcon;
+	endproc;
+
+	export proc void ClearPlayers()
+		var int i;
+		for (i = 0) cond (i < m_apxPlayerName.NumEntries()) iter (i++) do
+			if (m_apxPlayerHQ[i] != null) then m_apxPlayerHQ[i]^.Destroy(); endif;
+			if (m_apxPlayerTribe[i] != null) then m_apxPlayerTribe[i]^.Destroy(); endif;
+			if (m_apxPlayerName[i] != null) then m_apxPlayerName[i]^.Destroy(); endif;
+		endfor;
+		m_apxPlayerHQ = 0;
+		m_apxPlayerTribe = 0;
+		m_apxPlayerName = 0;
+		m_iPlayerHQWidth = 0;
+		m_iPlayerTribeWidth = 0;
+		m_iPlayerRowHeight = 0;
+		OnResize();
+	endproc;
+
+	export proc bool HasPlayers()
+		return m_apxPlayerName.NumEntries() > 0;
+	endproc;
+
+	///one table row: p_sHQLayer / p_sTribeLayer are All_def.txt layers (p_sHQLayer empty: no HQ icon), p_xColor is used if p_bUseColor
+	export proc void AddPlayer(string p_sHQLayer, string p_sTribeLayer, string p_sName, bool p_bUseColor, color p_xColor)
+		var ^CStaticCtrlEx pxHQ = NewIcon(p_sHQLayer);
+		var ^CStaticCtrlEx pxTribe = NewIcon(p_sTribeLayer);
+		if (pxTribe == null) then
+			pxTribe = new CStaticCtrlEx;	// unknown tribe: empty cell
+			pxTribe^.SetSize(1, 1);
+			AddChild(pxTribe);
+		endif;
+		var ^CStaticCtrlEx pxName = new CStaticCtrlEx;
+		pxName^.SetTextAlign(CStaticCtrlEx.TAH_Left.ToInt(), CStaticCtrlEx.TAV_Center.ToInt());
+		if (p_bUseColor) then
+			pxName^.SetTextColor(p_xColor);
+		endif;
+		pxName^.SetText(p_sName);
+		AddChild(pxName);
+
+		if (pxHQ != null) then
+			m_iPlayerHQWidth = Math.Max(m_iPlayerHQWidth, pxHQ^.GetWidth());
+			m_iPlayerRowHeight = Math.Max(m_iPlayerRowHeight, pxHQ^.GetHeight());
+		endif;
+		m_iPlayerTribeWidth = Math.Max(m_iPlayerTribeWidth, pxTribe^.GetWidth());
+		m_iPlayerRowHeight = Math.Max(m_iPlayerRowHeight, pxTribe^.GetHeight());
+		m_apxPlayerHQ.AddEntry(pxHQ);
+		m_apxPlayerTribe.AddEntry(pxTribe);
+		m_apxPlayerName.AddEntry(pxName);
+		OnResize();
 	endproc;
 
 	proc void SetBackgroundPic(string p_sImage)
@@ -824,7 +992,7 @@ class CLoadInfoWindow inherit CFrameWindow
 		if (sLevelName.IsEmpty()) then
 			sLevelName = CCampaignMgr.Get().GetCurLevel();
 		endif;
-		var bool bShowPreview = (!CMirageClnMgr.Get().IsCustomMapSetting(sLevelName,HIDEPREVIEW));
+		var bool bShowPreview = (!CMirageClnMgr.Get().IsCustomMapSetting(sLevelName, HIDEPREVIEW));
 		if (m_bIsMPLayout) then
 			SetBackgroundPic(CClientWrap.GetUrsRelPath() + "/Data/Base/UI/menue/decoration/levelimage_background_mp.tga");
 			m_pxPicBackground^.SetVisible(bShowPreview);

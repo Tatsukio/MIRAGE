@@ -182,6 +182,26 @@ internal static class CfgTests
         Assert.True(doc.ToString().Contains("\t\ttype 'X'\n", StringComparison.Ordinal), doc.ToString());
     }
 
+    /// <summary>"//" comments of the editor .srf files: skipped, kept in the text, also "// ====" lines.</summary>
+    [Test]
+    private static void Comments()
+    {
+        const string Text = "Root {\n\tWin {\n\t\t// static ctrl\n\t\tscale = 0.3 // after a value\n\t}\n// =====\n// lower part\n\tB { C = '1' } // end\n}\n";
+        var doc = CfgDocument.Parse(Text);
+        Assert.Equal("0.3", doc.Get("Win/scale"));
+        Assert.Equal("1", doc.Get("B/C"));
+        Assert.Equal(2, doc.Root.Children.Count, "no nodes made of comment words");
+        Assert.Equal(1, doc.Find("Win")!.Children.Count);
+        Assert.Equal(Text, doc.ToString(), "comments stay in the text");
+        _ = doc.Set("Win/scale", "0.5");
+        Assert.True(doc.ToString().Contains("scale = '0.5' // after a value", StringComparison.Ordinal), doc.ToString());
+
+        // "//" inside a quoted or unquoted value is no comment.
+        doc = CfgDocument.Parse("Root {\n\tA = 'http://x' B = a//b\n}\n");
+        Assert.Equal("http://x", doc.Get("A"));
+        Assert.Equal("a//b", doc.Get("B"));
+    }
+
     [Test]
     private static void SaveAndLoad()
     {
@@ -236,9 +256,9 @@ internal static class CfgTests
             {
                 doc = CfgDocument.FromBytes(bytes);
             }
-            catch (CfgParseException)
+            catch (CfgParseException ex)
             {
-                // Three editor .srf files have real errors (a // comment, an extra }); the health check lists them.
+                Console.WriteLine($"  {file}: {ex.Message}");
                 unreadable++;
                 continue;
             }
@@ -247,5 +267,6 @@ internal static class CfgTests
         }
         Console.WriteLine($"  ({ok} files unchanged, {unreadable} with syntax errors)");
         Assert.True(ok > 100, "files found");
+        Assert.Equal(0, unreadable, "config files with syntax errors (the launcher's health check lists them)");
     }
 }

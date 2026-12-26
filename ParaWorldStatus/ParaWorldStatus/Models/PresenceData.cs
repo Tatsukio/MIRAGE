@@ -1,8 +1,10 @@
+using System;
 using System.Collections.Generic;
 
 namespace ParaWorldStatus.Models;
 
-public sealed record PresenceImage(string Key, string Text);
+/// <summary>A picture; <see cref="Url"/> (optional) is opened when someone clicks it in Discord.</summary>
+public sealed record PresenceImage(string Key, string Text, string? Url = null);
 
 public sealed record PresenceParty(string Id, int Size, int Max);
 
@@ -26,4 +28,7 @@ public sealed record PresenceData
     public string? SpectateSecret { get; init; }
 
     public IReadOnlyList<PresenceButton> Buttons { get; init; } = [];
+
+    /// <summary>Start of the elapsed time Discord shows; null = when ParaWorldStatus started.</summary>
+    public DateTime? StartUtc { get; init; }
 }
