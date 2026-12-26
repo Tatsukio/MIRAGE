@@ -1,6 +1,7 @@
 using MIRAGE.Shared;
 using MIRAGE.Shared.Logging;
 using MIRAGE.Shared.Processes;
+using System;
 using System.Diagnostics;
 using System.IO;
 
@@ -52,6 +53,36 @@ public sealed class ToolsService(GamePaths p_Paths, ShellService p_Shell, ILog p
                 break;
         }
         return m_shell.Start(info);
+    }
+
+    /// <summary>
+    /// Deletes the files in DiscordState (the game's state for ParaWorldStatus). After a crash the last state stays there
+    /// ("In multiplayer"), and a ParaWorldStatus started later would report that match again.
+    /// </summary>
+    public void ClearDiscordState()
+    {
+        if (!Directory.Exists(m_paths.DiscordStateDir))
+        {
+            return;
+        }
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(m_paths.DiscordStateDir))
+            {
+                try
+                {
+                    File.Delete(file);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    m_log.Warn($"Could not delete {file}: {ex.Message}");
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            m_log.Warn($"Could not list {m_paths.DiscordStateDir}: {ex.Message}");
+        }
     }
 
     /// <summary>Restarts ParaWorldStatus.exe (the Discord status), if it is installed.</summary>

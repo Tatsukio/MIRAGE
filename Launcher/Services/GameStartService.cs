@@ -205,6 +205,8 @@ public sealed partial class GameStartService(
             return false;
         }
 
+        // 8. The Discord status state of the last game (left over after a crash), before ParaWorldStatus starts.
+        m_tools.ClearDiscordState();
         if (options.EnableDiscordStatus)
         {
             m_tools.RestartDiscordStatus();
