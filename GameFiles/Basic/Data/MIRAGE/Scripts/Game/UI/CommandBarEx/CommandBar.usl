@@ -621,6 +621,11 @@ class CActionMenu
 
 	proc bool CanLevelUp(^CObj p_pxObj)
 		if (p_pxObj == null) then return false; endif;
+		if (CCommandBar.IsForeignObj(p_pxObj)) then
+			// AllowAlienCommands: the ally's skulls and pyramid are not known here; the server checks them
+			var ^CAttribs pxFA = p_pxObj^.GetAttribs();
+			return pxFA != null && pxFA^.GetValueInt("level") + 1 < 5;
+		endif;
 		var int iNumScalps = 0;
 		var ^CPlayer pxPlayer = ^(CGameWrap.GetClient().GetPlayer());
 		if (pxPlayer != null) then
@@ -1230,7 +1235,7 @@ class CActionMenu
 						var int iScalpsAvailable = pxPlayerAttr^.GetValueInt("iron");
 						var int iScalpsNeeded = pxPlayerAttr^.GetValueInt("foodcost_lvl_" + (iCurLevel + 1).ToString());
 						sToolTipAdd = "%/food:0/stone:0/wood:0/skulls:" + iScalpsNeeded.ToString();
-						if (iScalpsNeeded > iScalpsAvailable) then
+						if (iScalpsNeeded > iScalpsAvailable && !CCommandBar.IsForeignObj(pxObj)) then
 							sToolTipAdd += ":NA";
 						endif;
 						sToolTipAdd += "%";
@@ -1460,10 +1465,15 @@ class CActionMenu
 					//----< DaHo - Leere Platze anzeigen >---
 					var CTechTree xTT = pxObj^.GetTechTree();
 					var string sTT = pxA^.GetValue("ObjPath");
-					var ^CTechTree.CNode pxN = xTT.FindNode(sTT + "/max_passengers");
-					var int iCM = 0;
-					if (pxN != null) then
-						iCM = pxN^.GetValueI();
+					// the server writes the transport's real seat count (from its owner's tech tree) into max_passengers;
+					// the tech tree an allied object shows here can have other values (AllowAlienCommands: 100 seats on an
+					// ally's zeppelin), so the tech tree is only the fallback
+					var int iCM = pxA^.GetValueInt("max_passengers");
+					if (iCM <= 0) then
+						var ^CTechTree.CNode pxN = xTT.FindNode(sTT + "/max_passengers");
+						if (pxN != null) then
+							iCM = pxN^.GetValueI();
+						endif;
 					endif;
 					//by Henry: removed because bunker upgrade has been boosted
 /*
@@ -3970,12 +3980,11 @@ class CCommandBar inherit CWindow
 				var array string asToks;
 				sProdQueue.Split(asToks, ":", true);
 				var int iIdx = 0;
-				var ^CPlayer pxPlayer = ^(CGameWrap.GetClient().GetPlayer());
-				if (pxPlayer != null) then
-					var ^CTechTree.CNode pxNode = pxPlayer^.GetPlayerTechTree().FindNode(p_sPath);
-					if (pxNode != null) then
-						iIdx = pxNode^.GetHashValue();
-					endif;
+				// the object's own tech tree (an ally's with AllowAlienCommands)
+				var CTechTree xObjTT = p_pxObject^.GetTechTree();
+				var ^CTechTree.CNode pxNode = xObjTT.FindNode(p_sPath);
+				if (pxNode != null) then
+					iIdx = pxNode^.GetHashValue();
 				endif;
 				var int iCnt = 0;
 				var int i, iC = asToks.NumEntries();
@@ -4255,9 +4264,24 @@ class CCommandBar inherit CWindow
 		return false;
 	endproc;
 
+	// AllowAlienCommands: true if the command bar shows an object of another player (an ally we control). The client
+	// only knows its own player's resources, pyramid and supply, so those checks are skipped for such an object: its
+	// buttons stay usable and the server checks the ally's real values (RequirementsMgr.CheckResources tells the ally
+	// when resources are missing).
+	export static proc bool IsForeignObj(^CObj p_pxObj)
+		if (p_pxObj == null) then return false; endif;
+		var int iOwner = p_pxObj^.GetOwner();
+		return iOwner >= 0 && iOwner != CGameWrap.GetClient().GetPlayer().GetID();
+	endproc;
+
+	export proc bool IsForeignFocus()
+		return IsForeignObj(GetSelObjPtr(0));
+	endproc;
+
 	//Henry: needed for 200 supply system
 	export proc bool CheckFreeSupplies(string p_sTTPath)
 		if (p_sTTPath.IsEmpty()) then return false; endif;
+		if (IsForeignFocus()) then return true; endif;
 		var ^CTechTree.CNode pxTTNode = m_xCurTechTree.FindNode(p_sTTPath);
 		if (pxTTNode == null) then return false; endif;
 		var ^CTechTree.CNode pxSupply = pxTTNode^.GetSub("supply");
@@ -4306,6 +4330,7 @@ class CCommandBar inherit CWindow
 	endproc;
 
 	export proc bool CheckCharacterConditions(int p_iLevel, bool p_bCheckMaxChars)
+		if (IsForeignFocus()) then return true; endif;   // AllowAlienCommands: the ally's pyramid is not known here
 		if (m_pxIScreen != null) then
 			var ^CNewPyramid pxPyramid = m_pxIScreen^.GetPyramid();
 			if (pxPyramid != null) then
@@ -4429,6 +4454,7 @@ class CCommandBar inherit CWindow
 		i = 0;
 		bCheckResources = true;
 		var int iResNumPossible = 1000;
+		var bool bForeign = IsForeignFocus();
 		var string sResStr;
 		var ^CTechTree.CNode pxResourceNode = m_xCurTechTree.FindNode("Resources/" + m_sTribe);
 		var ^CTechTree.CNode pxResourceCostsNode = pxConditionNode^.GetSub("rescosts");
@@ -4443,7 +4469,9 @@ class CCommandBar inherit CWindow
 					sResStr += "/skulls:" + iResCost.ToString();
 				endif;
 				var int iResCur = pxPlAttr^.GetValueInt(sRes);
-				if (iResCur < iResCost) then
+				if (bForeign) then
+					// AllowAlienCommands: costs are shown, the ally's resources are checked by the server
+				elseif (iResCur < iResCost) then
 					sResStr += ":NA";
 					bCheckResources = false;
 					iResNumPossible = 0;
