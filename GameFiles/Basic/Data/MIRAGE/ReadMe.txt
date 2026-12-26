@@ -43,10 +43,14 @@ General:
  - Bony amulet melee defense bonus against animal class attacker from now on displayed in weapon description window
  - Skipping sequence is not allowed in multiplayer from now on
  - Added missing text lines in localization files. Translated untranslated English text to Locale language, fixed bugs
- - Added mising Help text files, translated English text to Locale languages, fixed links in Help files
+ - Group numbers above units are now removed when the selection is cleared
+ - Fixed a script error on maps that have item restrictions but no hero restrictions
+ - Units can no longer carry more than one item after they dropped an item
+ - Units no longer get stuck when the item they want to pick up or drop disappear
+ - Fixed possible script errors when a unit was removed while entering a bunker or delivering resources
  - The interval for audio messages about resources has been increased to 60 seconds
  - Stats decreasing auras from now on work on world animals
- - Added skull cost and resource gain displaying in trade buildings UI
+ - Added skull cost and resource gain displaying in trade buildings
  - Translations for all quotes added
 
 Multiplayer campaign and maps with custom gameplay:
@@ -82,6 +86,7 @@ Dustriders:
  - Shaman will play unique voicelines when using abilities
  - Fixed default dustriders 10000 points presets that would cause all units and resources to be removed after loading
  - Floating harbour's turtles from now on playing death animation when harbour is destroyed
+ - Shaman termites no longer use up the cooldown without effect when the shaman has to walk again to reach the target
  - Reworked behavior of the ankylosaurus catapult velociraptor dino ammo, they became smarter
 
 Dragon Clan:
@@ -94,6 +99,7 @@ Dragon Clan:
  - Seismosaurus enchain can no longer be used on units currently performing a jetpack jump or using ladders
  - Pirate ship from now on has build shortcut
  - Large tower from now on has build shortcut
+ - The unit now turns towards the fireworks after placing them
 
 Norsemen:
  - Fixed workers pannier incorrect position
@@ -130,6 +136,13 @@ AI:
  - AI players can read group chats from now on
  - AI players can no longer produce seas_hovercraft on non water maps
  - Dustrider AI players can no longer produce brachiosaurus ladder
+ - Fixed AI scouts and oracle scouting reporting a failure as success, so scouting continues or stops correctly
+ - Fixed AI stopping skull collecting at the worker limit
+ - AI now searches the whole intended area for skulls and animal food, not only the closest ring around the base
+ - AI workers no longer give up animal food because of peaceful animals nearby
+ - AI tornado and quicksand now count the enemies around the chosen target when deciding where to cast
+ - Fixed Medium and Hard AI never getting their wall building resource bonus
+ - AI suicide attacks now look at all suitable units, not only the first one
 
 SDK:
  - "Export to .obj" button will also export objects AABBs as separate .obj file from now on
