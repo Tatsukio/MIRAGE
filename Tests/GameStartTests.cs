@@ -86,6 +86,18 @@ internal static class GameStartTests
         Assert.False(start.Contains("ReColor", System.StringComparison.Ordinal), start);
     }
 
+    /// <summary>The state of a crashed game must not reach the ParaWorldStatus started with the next game.</summary>
+    [Test]
+    private static void StartClearsTheDiscordState()
+    {
+        using Setup setup = new();
+        string state = setup.Game.Dir.File("AppData/DiscordState/state_mirage.txt", "GSRVersion=1,StateType=StateFull,Details=In multiplayer");
+        setup.Settings.Settings.PEST_Control.Hashes["Paraworld.exe"] = [FakeGame.Sha256("Paraworld exe")];
+        _ = setup.Start.Start(GameMode.Game);
+        Assert.False(File.Exists(state), "state file deleted");
+        Assert.True(Directory.Exists(setup.Game.Paths.DiscordStateDir), "the folder stays");
+    }
+
     private sealed class Setup : System.IDisposable
     {
         public Setup()
