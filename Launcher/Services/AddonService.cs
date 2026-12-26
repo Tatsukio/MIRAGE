@@ -23,7 +23,8 @@ public sealed class AddonService(GamePaths p_Paths, LauncherSettingsStore p_Sett
 
     public IEnumerable<string> EnabledIds => m_addons.Where(static p_A => p_A.IsEnabled).Select(static p_A => p_A.Id);
 
-    public IEnumerable<string> LocaleIds => m_addons.Where(static p_A => p_A.IsLocale).Select(static p_A => p_A.Id);
+    /// <summary>Enabled add-ons of type locale (ReColor, Wintermod, UIfor4K): the game leaves them out of the version, so a server does not list them.</summary>
+    public IEnumerable<string> LocaleIds => m_addons.Where(static p_A => p_A.IsEnabled && p_A.IsLocale).Select(static p_A => p_A.Id);
 
     /// <summary>The "-enable" arguments for the game.</summary>
     public static string BuildCommandLine(IEnumerable<string> p_Ids) => string.Join(' ', p_Ids.Select(static p_Id => $"-enable {p_Id}"));
