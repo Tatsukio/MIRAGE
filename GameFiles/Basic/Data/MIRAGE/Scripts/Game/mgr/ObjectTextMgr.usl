@@ -135,7 +135,9 @@ class CObjectTextMgr inherit CWindow
 		export var CClntHndl	m_xHndl;
 		export var int			m_iPID;
 		var ^CObjMgr			m_pxObjMgr;
-		var ^CObjMgr.CInfoText	m_pxInfoText;
+		var ^CObjMgr.CInfoIcon	m_pxGroupIcon;	// group numbers as digit icons (CInfoIcon tiles 0..9)
+		var string				m_sGroups;
+		var int					m_iPosTimer;
 		var color				m_xColor;
 
 		export constructor(CClntHndl p_xHndl, int p_iPID, color p_xColor)
@@ -156,9 +158,10 @@ class CObjectTextMgr inherit CWindow
 		endconstructor;
 
 		export destructor()
-			if (m_pxInfoText != null) then
-				m_pxObjMgr^.DeleteInfoText(m_pxInfoText);
-				m_pxInfoText = null;
+			DeleteGroupIcon();
+			if (m_iPosTimer != 0) then
+				UnsetTimer(m_iPosTimer);
+				m_iPosTimer = 0;
 			endif;
 //			var ^CObj pxObj = m_xHndl.GetObj();
 //			if (pxObj != null) then
@@ -187,22 +190,66 @@ class CObjectTextMgr inherit CWindow
 			SetObjectText(m_xColor);
 		endproc;
 
+		proc void DeleteGroupIcon()
+			if (m_pxGroupIcon != null) then
+				m_pxObjMgr^.DeleteInfoIcon(m_pxGroupIcon);
+				m_pxGroupIcon = null;
+			endif;
+			m_sGroups.Empty();
+		endproc;
+
+		// a CInfoIcon is not attached to the object: it is moved above the unit every 50 ms
+		proc void UpdateIconPos()
+			if (m_pxGroupIcon == null) then return; endif;
+			var ^CObj pxObj = m_xHndl.GetObj();
+			if (pxObj == null) then return; endif;
+			var vec3 vPos = pxObj^.GetPos();
+			vPos.SetZ(vPos.GetZ() + pxObj^.GetSize().GetZ() + 0.5);
+			m_pxGroupIcon^.SetPos(vPos);
+		endproc;
+
+		proc bool OnTimer(int p_iID)
+			if (p_iID == m_iPosTimer) then
+				UpdateIconPos();
+			endif;
+			return true;
+		endproc;
+
 		export proc void SetObjectText(color p_xColor)
 			var ^CObj pxObj = m_xHndl.GetObj();
 			if (pxObj == null || pxObj^.GetOwner() != m_iPID || (pxObj^.GetType() != "CHTR" && pxObj^.GetType() != "ANML" && pxObj^.GetType() != "VHCL" && pxObj^.GetType() != "SHIP" && pxObj^.GetType() != "BLDG")) then return; endif;
+			// unit groups only (ACLayoutGroups are not shown), e.g. "1 3" -> digit icons 1 and 3
 			var string sGroups = CGroupMgr.Get().GetGroupNumbers(m_xHndl);
 			if (!sGroups.IsEmpty()) then
-				if (m_pxInfoText == null) then
-					m_pxInfoText = m_pxObjMgr^.CreateInfoText();
+				if (m_pxGroupIcon == null || sGroups != m_sGroups) then
+					DeleteGroupIcon();
+					m_pxGroupIcon = m_pxObjMgr^.CreateInfoIcon();
+					if (m_pxGroupIcon != null) then
+						var string sDigits = "0123456789";
+						var int i, iC = sGroups.GetLength();
+						for (i = 0) cond (i < iC) iter (i++) do
+							var int iDigit = sDigits.Find(sGroups.GetAt(i).ToString());
+							if (iDigit != -1) then
+								m_pxGroupIcon^.AddIcon(iDigit);
+							endif;
+						endfor;
+						m_pxGroupIcon^.SetTimeToLive(1000000.0);
+						m_pxGroupIcon^.SetSize({0.4,0.4});
+						m_pxGroupIcon^.SetScaleMode(1);
+						m_pxGroupIcon^.SetHSpacing(0.1);
+						m_pxGroupIcon^.SetDrift({0.0,0.0,0.0});
+						m_pxGroupIcon^.SetColor1(p_xColor);
+						m_pxGroupIcon^.SetColor2( {{255, 255, 255, 255}} );
+						m_pxGroupIcon^.SetColor3( {{0, 0, 0, 255}} );
+						m_sGroups = sGroups;
+					endif;
 				endif;
-				if (m_pxInfoText != null) then
-					m_pxInfoText^.SetColor(p_xColor);
-					m_pxInfoText^.SetText(CLocalizer.Get().Translate("_MIRAGE_Groups") + sGroups);
-					m_pxInfoText^.SetObject(pxObj);
+				UpdateIconPos();
+				if (m_iPosTimer == 0) then
+					m_iPosTimer = SetTimer(50, true);
 				endif;
-			elseif (m_pxInfoText != null) then
-				m_pxObjMgr^.DeleteInfoText(m_pxInfoText);
-				m_pxInfoText = null;
+			else
+				DeleteGroupIcon();
 			endif;
 		endproc;
 
