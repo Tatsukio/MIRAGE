@@ -78,13 +78,19 @@ public sealed class MapCatalog
         {
             return "map_" + image;
         }
-        string setting = p_Map.Setting.ToLowerInvariant() switch
+        return GetSettingImageKey(p_Map.Setting) ?? UnknownImage;
+    }
+
+    /// <summary>"mapsetting_&lt;setting&gt;", or null for a setting without a picture.</summary>
+    public static string? GetSettingImageKey(string? p_Setting)
+    {
+        string setting = (p_Setting ?? string.Empty).ToLowerInvariant() switch
         {
             "cave1" => "savanna",
             "cave2" => "ashvalley",
             string other => other,
         };
-        return s_settings.Contains(setting) ? "mapsetting_" + setting : UnknownImage;
+        return s_settings.Contains(setting) ? "mapsetting_" + setting : null;
     }
 
     /// <summary>The translated name, else the name from the map file.</summary>
