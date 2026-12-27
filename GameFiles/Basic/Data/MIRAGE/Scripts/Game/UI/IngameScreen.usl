@@ -258,14 +258,14 @@ class CInGameScreen inherit CWindow
 		m_pxMiniMap^.SetVisible(true);
 		m_pxMiniMap^.SetSize(230 * CGameInst.ms_iUIScaleFactor, 230 * CGameInst.ms_iUIScaleFactor);
 		if (CGameInst.ms_iUIScaleFactor == 2) then
-			m_pxMiniMap^.SetDestinationSize({512,512});
+			m_pxMiniMap^.SetDestinationSize( {512, 512} );
 		elseif (CGameInst.ms_iUIScaleFactor == 4) then
-			m_pxMiniMap^.SetDestinationSize({1024,1024});
+			m_pxMiniMap^.SetDestinationSize( {1024, 1024} );
 		else
-			m_pxMiniMap^.SetDestinationSize({256,256});
+			m_pxMiniMap^.SetDestinationSize( {256, 256} );
 		endif;
 		m_pxMiniMap^.SetBorderWidth(46 * CGameInst.ms_iUIScaleFactor);
-		m_pxMiniMap^.SetPos(30 * CGameInst.ms_iUIScaleFactor, 32 * CGameInst.ms_iUIScaleFactor);//(79, 81);//(44,48);
+		m_pxMiniMap^.SetPos(30 * CGameInst.ms_iUIScaleFactor, 32 * CGameInst.ms_iUIScaleFactor);//(79, 81);//(44, 48);
 		var string sTemp;
 		if (!CSettings.Get("Game/ControllerOptions/EnemyFriendColorsMiniMap", sTemp)) then
 			sTemp = "true";
@@ -673,12 +673,17 @@ class CInGameScreen inherit CWindow
 						if (pxSomeObj == null) then
 							pxSomeObj = pxO;
 						endif;
-						if (pxO^.GetClassName() != sClass) then continue; endif;
-						bHQ = true;
+						var string sObjAgePath = sPath;
+						if (pxO^.GetClassName() != sClass) then
+							sObjAgePath = GetOtherHQAgePath(pxO^.GetClassName(), sAge);
+							if (sObjAgePath.IsEmpty()) then continue; endif;
+						else
+							bHQ = true;
+						endif;
 						var ^CAttribs pxAttrib = pxO^.GetAttribs();
 						if (pxAttrib != null) then
 							xTT = pxO^.GetTechTree();
-							var ^CTechTree.CNode pxNode = xTT.FindNode(sPath);
+							var ^CTechTree.CNode pxNode = xTT.FindNode(sObjAgePath);
 							var string sProcessObj = pxAttrib^.GetValue("CurProcessObj");
 							var string sProdQueue = pxAttrib^.GetValue("ProdQueue");
 							//CFeedback.Print(CFeedback.CHAT, sProdQueue);
@@ -756,7 +761,7 @@ class CInGameScreen inherit CWindow
 					i++;
 					sInventObj = xTT.GetValueS(sConditionPath + "/inventobjects/" + i.ToString(), "");
 				endwhile;
-//				if (/*i==0 || */bCheckInventObjects && CPyramidRestrictionsMgr.Get().CheckResources(sPath, pxA, xTechTree, sPlayerTribe))then
+//				if (/*i==0 || */bCheckInventObjects && CPyramidRestrictionsMgr.Get().CheckResources(sPath, pxA, xTechTree, sPlayerTribe)) then
 				if (/*i==0 || */bCheckInventObjects && m_bCheckResources) then
 //					bNextAgeAvailable = true;
 					bNextAgeAvailable = !bUnavailable;
@@ -764,22 +769,42 @@ class CInGameScreen inherit CWindow
 			endif;
 		endif;
 
+		var bool bOwnReady = bNextAgeAvailable && m_bCheckResources && bHQ;
+		var bool bOtherReady;
+		var string sOtherTribe, sOtherAge;
+		if (!bOwnReady && fNextAgeProgress <= 0.0f && CMirageClnMgr.Get().CheckTechtreeSteal()) then
+			bOtherReady = FindOtherTribeAge(xL, pxA, xTechTree, sPlayerTribe, sOtherTribe, sOtherAge);
+		endif;
+		var bool bHighlight = bOwnReady || (bOtherReady && sOtherAge == sAge && CMirageClnMgr.Get().CheckGeneralAdvancement());
+		if (bHighlight) then
+			bNextAgeAvailable = true;
+		endif;
+
 		//Henry: from Adder & Kharg & AyCe and made it optional
 		var int iNoAvailPos = aiBlendPos[iAge];
-		if (bNextAgeAvailable && m_bCheckResources && bHQ) then
-			iBlendPos = aiBlendPos[iAge + 1];
-			if (iAge >= 5 && iFinal == 0) then
-				iNoAvailPos = 100;
-				iBlendPos = 0;
+		if (bOwnReady || bOtherReady) then
+			if (bHighlight) then
+				iBlendPos = aiBlendPos[iAge + 1];
+				if (iAge >= 5 && iFinal == 0) then
+					iNoAvailPos = 100;
+					iBlendPos = 0;
+				endif;
 			endif;
 			var CGameTime xNow = CTimeMgr.Get().GetTime(); // Gets the current GameTime ...
 			var CGameTimeSpan xDT = xNow - m_xLastPrintAgeMsgTime; // ... and sets the DeltaTime between now and the last call.
 			var real fTime = xDT.GetSecondsF();
 			if (CMirageClnMgr.Get().GetFeedback(CMirageClnMgr.FB_EPOCHSTART)) then
 				if (fNextAgeProgress <= 0.0f && ( !m_bPrintedAgeMsg || fTime > 15.0f || fTime < 0.0f)) then
-					CFeedback.Print(05h, "_NT_AgeAvailable");
-					CGameInputController.ms_xUISoundMgr.InvokeFeedbackSoundEvent("voice_" + m_sPlayerTribe + "_ageavailable", CSoundMgrCln.SOUND_VOLTRACK_SPEECH_ACK);
-					CGameInputController.ms_xUISoundMgr.PlayFeedbackSoundEvent("ui_building_upgrade_ready", "", CSoundMgrCln.SOUND_VOLTRACK_GLOBAL);
+					if (bOwnReady) then
+						CFeedback.Print(05h, "_NT_AgeAvailable");
+					else
+						CFeedback.Print(05h, "_MIRAGE_NT_TribeAgeAvailable\t" + GetTribeTitle(sOtherTribe) + "\t" + GetAgeTitle(xTechTree, sOtherTribe, sOtherAge));
+					endif;
+					if (bOwnReady) then
+						PlayAgeAvailableSounds(m_sPlayerTribe);
+					else
+						PlayAgeAvailableSounds(sOtherTribe);
+					endif;
 					m_xLastPrintAgeMsgTime = xNow;
 					m_bPrintedAgeMsg = true;
 				endif;
@@ -810,6 +835,116 @@ class CInGameScreen inherit CWindow
 			CGameInst.GetBitmapMgr().GetBlendBitmap("16, layer " + sAvail + "_down, vslice " + sNext + "_down " + iNoAvailPos.ToString() + ", vslice " + sNotAvail + "_down " + iBlendPos.ToString() + ", layer pyramid_ovl_levelupable")^.GetBitmap(),
 			CGameInst.GetBitmapMgr().GetBlendBitmap("16, layer " + sAvail + "_hover, vslice " + sNext + "_hover " + iNoAvailPos.ToString() + ", vslice " + sNotAvail + "_hover " + iBlendPos.ToString() + ", layer pyramid_ovl_levelupable")^.GetBitmap(),
 			CGameInst.GetBitmapMgr().GetBlendBitmap("16, layer " + sAvail + ", vslice " + sNext + " " + iNoAvailPos.ToString() + ", vslice " + sNotAvail + " " + iBlendPos.ToString() + ", layer pyramid_ovl_levelupable")^.GetBitmap());
+	endproc;
+
+	static proc string GetAgeHQClass(string p_sTribe)
+		if (p_sTribe == "Aje") then
+			return "aje_resource_collector";
+		elseif (p_sTribe == "Hu") then
+			return "hu_fireplace";
+		elseif (p_sTribe == "Ninigi") then
+			return "ninigi_fireplace";
+		elseif (p_sTribe == "SEAS") then
+			return "seas_headquarters";
+		endif;
+		return "";
+	endproc;
+
+	proc string GetOtherHQAgePath(string p_sClass, string p_sAge)
+		if (!CMirageClnMgr.Get().CheckTechtreeSteal() || !CMirageClnMgr.Get().CheckGeneralAdvancement()) then return ""; endif;
+		var array string asTribes;
+		asTribes.AddEntry("Aje");
+		asTribes.AddEntry("Hu");
+		asTribes.AddEntry("Ninigi");
+		asTribes.AddEntry("SEAS");
+		var int i, iC = asTribes.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (asTribes[i] == m_sPlayerTribe) then continue; endif;
+			if (GetAgeHQClass(asTribes[i]) == p_sClass) then
+				return "/Actions/" + asTribes[i] + "/Upgrades/" + p_sClass + "/" + p_sAge;
+			endif;
+		endfor;
+		return "";
+	endproc;
+
+	proc void PlayAgeAvailableSounds(string p_sTribe)
+		var string sVoice = "voice_" + p_sTribe + "_ageavailable";
+		CGameInputController.ms_xUISoundMgr.InvokeVoiceWithUISound(sVoice, "voice_" + m_sPlayerTribe + "_ageavailable", "ui_building_upgrade_ready");
+	endproc;
+
+	static proc string GetNextAgeOfTribe(CTechTree p_xTechTree, string p_sTribe)
+		var int iAge = 1;
+		var int i;
+		for (i = 2) cond (i <= 5) iter (i++) do
+			if (p_xTechTree.GetValueB("/Objects/" + p_sTribe + "/InventObjects/age_" + i.ToString() + "/invented", false)) then
+				iAge = i;
+			endif;
+		endfor;
+		if (iAge < 5) then
+			return "age_" + (iAge + 1).ToString();
+		endif;
+		if (p_xTechTree.GetValueI("/Objects/" + p_sTribe + "/InventObjects/final_stage/invented", 0) != 0) then
+			return "";
+		endif;
+		return "final_stage";
+	endproc;
+
+	proc bool FindOtherTribeAge(ref CObjList p_rxOwn, ^CAttribs p_pxAttribs, CTechTree p_xTechTree, string p_sOwnTribe, ref string po_rsTribe, ref string po_rsAge)
+		var array string asTribes;
+		asTribes.AddEntry("Aje");
+		asTribes.AddEntry("Hu");
+		asTribes.AddEntry("Ninigi");
+		asTribes.AddEntry("SEAS");
+		var int i, iC = asTribes.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var string sTribe = asTribes[i];
+			if (sTribe == p_sOwnTribe) then continue; endif;
+			var string sHQ = GetAgeHQClass(sTribe);
+			if (!HasReadyObj(p_rxOwn, sHQ)) then continue; endif;
+			var string sAge = GetNextAgeOfTribe(p_xTechTree, sTribe);
+			if (sAge.IsEmpty()) then continue; endif;
+			var bool bUnavailable;
+			if (!CPyramidRestrictionsMgr.Get().CheckResources("/Actions/" + sTribe + "/Upgrades/" + sHQ + "/" + sAge, p_pxAttribs, p_xTechTree, sTribe, bUnavailable)) then continue; endif;
+			if (bUnavailable) then continue; endif;
+			po_rsTribe = sTribe;
+			po_rsAge = sAge;
+			return true;
+		endfor;
+		return false;
+	endproc;
+
+	static proc bool HasReadyObj(ref CObjList p_rxOwn, string p_sClass)
+		var int i, iC = p_rxOwn.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (!p_rxOwn[i].IsValid()) then continue; endif;
+			var ^CObj pxO = p_rxOwn[i].GetObj();
+			if (pxO == null || pxO^.GetClassName() != p_sClass) then continue; endif;
+			if (pxO^.GetType() == "BLDG") then
+				var ^CAttribs pxAttr = pxO^.GetAttribs();
+				if (pxAttr == null || pxAttr^.GetValueInt("ReadyForWork") != 1) then continue; endif;
+			endif;
+			return true;
+		endfor;
+		return false;
+	endproc;
+
+	static proc string GetTribeTitle(string p_sTribe)
+		var string sKey = "_story_" + p_sTribe;
+		sKey.MakeLower();
+		var string sTitle;
+		CClientWrap.GetUIMgr().GetToopTipText(sKey, sTitle);
+		if (sTitle.IsEmpty()) then sTitle = p_sTribe; endif;
+		return sTitle;
+	endproc;
+
+	static proc string GetAgeTitle(CTechTree p_xTechTree, string p_sTribe, string p_sAge)
+		var string sKey = p_xTechTree.GetValueS("/Actions/" + p_sTribe + "/Upgrades/" + GetAgeHQClass(p_sTribe) + "/" + p_sAge + "/locations/0/description", "");
+		var string sTitle;
+		if (!sKey.IsEmpty()) then
+			CClientWrap.GetUIMgr().GetToopTipText(sKey, sTitle);
+		endif;
+		if (sTitle.IsEmpty()) then sTitle = p_sAge; endif;
+		return sTitle;
 	endproc;
 
 	export proc void OnWhisper(string p_sFrom, string p_sText, int p_iType)
@@ -1329,6 +1464,7 @@ class CInGameScreen inherit CWindow
 				elseif (iSupply > 1) then
 					sTTText += "/spplcnt: " + iSupply.ToString() + CLocalizer.Get().Translate("_MIRAGE_Supply_2");
 				endif;
+				sTTText += CMirageClnMgr.Get().GetSupplyLimitToolTip(pxTTObj);
 				SetToolTipText(sTTTitle, sTTText);
 			else
 				sTTText = sTTText + CClientWrap.GetUIMgr().GetToopTipText(sTTID, sTTTitle);
@@ -1337,6 +1473,7 @@ class CInGameScreen inherit CWindow
 				elseif (iSupply > 1) then
 					sTTText += "/spplcnt: " + iSupply.ToString() + CLocalizer.Get().Translate("_MIRAGE_Supply_2");
 				endif;
+				sTTText += CMirageClnMgr.Get().GetSupplyLimitToolTip(pxTTObj);
 				SetToolTipText(sTTTitle, sTTText);
 			endif;
 		endif;

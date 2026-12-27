@@ -56,8 +56,12 @@ class CMultiPlayerJoinIPScreen inherit CStateUIWnd
 				sTemp = Network.GetLocalIPAddress();
 				CSettings.Set("Game/HostNJoinSettings/History/Address" + i.ToString(), sTemp);
 			endif;
+			var string sHostName;
+			if (!CSettings.Get("Game/HostNJoinSettings/History/Address" + i.ToString() + "/HostName", sHostName)) then
+				CSettings.Set("Game/HostNJoinSettings/History/Address" + i.ToString() + "/HostName", "");
+			endif;
 			if (m_asAddresses.FindEntry(sTemp) == -1) then
-				m_pxAddress^.AddItem(sTemp);
+				m_pxAddress^.AddItem(GetDisplayText(sTemp));
 			endif;
 			m_asAddresses.AddEntry(sTemp);
 		endfor;
@@ -72,7 +76,7 @@ class CMultiPlayerJoinIPScreen inherit CStateUIWnd
 			sIP = "192.168.0.1";
 			CSettings.Set("Game/RecentSettings/JoinIP", sIP);
 		endif;
-		m_pxAddress^.SetText(sIP);
+		m_pxAddress^.SetText(GetDisplayText(sIP));
 
 		if (!CSettings.Get("Game/RecentSettings/JoinPort", iPort)) then
 			iPort = 1905;
@@ -108,19 +112,21 @@ class CMultiPlayerJoinIPScreen inherit CStateUIWnd
 	proc bool OnJoin()
 		CGameWrap.StopFindServers();
 		var int iPort = m_pxPort^.GetText().ToInt();
-		var string sAddress = m_pxAddress^.GetText();
+		var string sAddress = GetAddress(m_pxAddress^.GetText());
 		var string sPassword = m_pxPassword^.GetText();
-		while (sAddress.GetLength() > 0 && (sAddress.GetAt(sAddress.GetLength() - 1).ToString() == " " || sAddress.GetAt(sAddress.GetLength() - 1).ToString() == "	")) do
-//			sAddress.Delete(sAddress^.GetLength() - 1, 1);
-			sAddress = sAddress.Left(sAddress.GetLength() - 2);
-		endwhile;
 		CSettings.Set("Game/RecentSettings/JoinIP", sAddress);
 		CSettings.Set("Game/RecentSettings/JoinPort", iPort);
 		if (m_asAddresses.FindEntry(sAddress) == -1) then
 			var int i, iC = m_asAddresses.NumEntries() - 1;
+			var array string asHostNames;
+			for (i = 0) cond (i < iC) iter (i++) do
+				asHostNames.AddEntry(CMultiPlayerClientMgr.GetHistoryHostName(i));
+			endfor;
 			CSettings.Set("Game/HostNJoinSettings/History/Address0", sAddress);
+			CSettings.Set("Game/HostNJoinSettings/History/Address0/HostName", "");
 			for (i = 0) cond (i < iC) iter (i++) do
 				CSettings.Set("Game/HostNJoinSettings/History/Address" + (i + 1).ToString(), m_asAddresses[i]);
+				CSettings.Set("Game/HostNJoinSettings/History/Address" + (i + 1).ToString() + "/HostName", asHostNames[i]);
 			endfor;
 		endif;
 		var string sClientVersion = CVersionInfo.GetCompatibleVersionsString();
@@ -129,6 +135,25 @@ class CMultiPlayerJoinIPScreen inherit CStateUIWnd
 		CGameWrap.JoinToServer(sAddress, iPort);
 		CUIStateMgr.Get().SetState(CUIStateMgr.STATE_JOINTOMULTIPLAYERGAME, "DirectIP");
 		return true;
+	endproc;
+
+	proc string GetDisplayText(string p_sAddress)
+		if (p_sAddress.IsEmpty()) then return ""; endif;
+		var string sName = CMultiPlayerClientMgr.GetDirectIPHostName(p_sAddress);
+		if (sName.IsEmpty()) then return p_sAddress; endif;
+		return p_sAddress + "   (" + sName + ")";
+	endproc;
+
+	proc string GetAddress(string p_sText)
+		if (p_sText.IsEmpty()) then return ""; endif;
+		var string sAddress = p_sText;
+		sAddress.Replace("	", " ");
+		sAddress.TrimLeft();
+		var int iSpace = sAddress.Find(" ");
+		if (iSpace >= 0) then
+			sAddress = sAddress.Left(iSpace);
+		endif;
+		return sAddress;
 	endproc;
 
 	proc bool OnBack()

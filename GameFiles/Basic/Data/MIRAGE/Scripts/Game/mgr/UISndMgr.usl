@@ -16,7 +16,19 @@ class CUISoundMgr
 		endproc;
 	endclass;
 
+	class CQueuedAck
+		export var string		m_sSound;		// voice event (fallback already resolved)
+		export var string		m_sUISound;		// optional UI sound played together with the voice line
+		export var int			m_iPriority;
+		export var CGameTime	m_xTime;		// when it was queued
+	endclass;
+
 	var array CFeedbackSoundEvent	m_axFeedbackSoundEvents;
+
+	var array CQueuedAck	m_axAckQueue;	// waiting voice lines, played by Tick() in priority order
+
+	const int	ACK_QUEUE_MAX = 8;			// max. waiting voice lines, the lowest priority is dropped
+	const real	ACK_QUEUE_MAX_WAIT = 12.0f;	// a voice line that waited longer than this (seconds) is dropped
 
 	var CSoundEventMgrClient.CSoundHandle	m_hLastAckSound;
 
@@ -79,9 +91,14 @@ class CUISoundMgr
 		endif;
 
 		GetFeedbackSound(p_sSoundEvent, xFeedbackSoundObj, sSoundVoice, sSoundUI, iSubSound);
-		InvokeFeedbackSoundEvent(sSoundVoice, CSoundMgrCln.SOUND_VOLTRACK_SPEECH_ACK, iSubSound);
+		InvokeFeedbackSound(sSoundVoice, CSoundMgrCln.SOUND_VOLTRACK_SPEECH_ACK, iSubSound, false);
 		InvokeFeedbackSoundEvent(sSoundUI, CSoundMgrCln.SOUND_VOLTRACK_GLOBAL);
 		//KLog.LogSpam("uisound", "target " + (xFeedbackSoundObj.AsInt()).ToString());
+	endproc;
+
+	export proc bool IsAckPlaying()
+		if (m_hLastAckSound == CSoundEventMgrClient.CSoundHandle.InvalidHandle()) then return false; endif;
+		return CGameWrap.GetSoundEventMgrClient().IsPlaying(m_hLastAckSound);
 	endproc;
 
 	export proc void InvokeFeedbackSoundEvent(ref string p_rsSound, bitset p_dwVolumeTrack)
@@ -96,6 +113,32 @@ class CUISoundMgr
 	endproc;
 
 	export proc void InvokeFeedbackSoundEvent(ref string p_rsSound, bitset p_dwVolumeTrack, int p_iSubSound)
+		InvokeFeedbackSound(p_rsSound, p_dwVolumeTrack, p_iSubSound, true);
+	endproc;
+
+	export proc void InvokeVoiceWithUISound(ref string p_rsSound, string p_sFallbackSoundEvent, string p_sUISound)
+		if (CGameWrap.GetSoundEventMgrClient().GetEventIndex(p_rsSound) == -1) then
+			p_rsSound = p_sFallbackSoundEvent;
+		endif;
+		if (p_rsSound.IsEmpty() || !CSoundMgrCln.IsGameRunning()) then return; endif;
+		if (CSoundMgrCln.GetVolume(CSoundMgrCln.SOUND_VOLTRACK_SPEECH_ACK) <= 0) then
+			if (!p_sUISound.IsEmpty()) then
+				PlayFeedbackSoundEvent(p_sUISound, "", CSoundMgrCln.SOUND_VOLTRACK_GLOBAL);
+			endif;
+			return;
+		endif;
+		if (IsAckPlaying() || NumQueuedAcks() > 0) then
+			QueueAck(p_rsSound, p_sUISound);
+			PlayNextAck();
+			return;
+		endif;
+		InvokeFeedbackSound(p_rsSound, CSoundMgrCln.SOUND_VOLTRACK_SPEECH_ACK, -1, false);
+		if (!p_sUISound.IsEmpty()) then
+			PlayFeedbackSoundEvent(p_sUISound, "", CSoundMgrCln.SOUND_VOLTRACK_GLOBAL);
+		endif;
+	endproc;
+
+	proc void InvokeFeedbackSound(ref string p_rsSound, bitset p_dwVolumeTrack, int p_iSubSound, bool p_bQueue)
 		if (p_rsSound.IsEmpty()) then return; endif;
 		if (!CSoundMgrCln.IsGameRunning()) then
 			return;
@@ -119,8 +162,16 @@ class CUISoundMgr
 			if (m_hLastAckSound != CSoundEventMgrClient.CSoundHandle.InvalidHandle()) then
 				bIsAckPlaying = CGameWrap.GetSoundEventMgrClient().IsPlaying(m_hLastAckSound);
 				if (bIsAckPlaying) then
+					if (p_bQueue) then	// wait instead of being dropped
+						QueueAck(p_rsSound, "");
+					endif;
 					return;
 				endif;
+			endif;
+			if (p_bQueue && NumQueuedAcks() > 0) then
+				QueueAck(p_rsSound, "");
+				PlayNextAck();
+				return;
 			endif;
 		endif;
 		// WT409 end
@@ -153,6 +204,90 @@ class CUISoundMgr
 			m_axFeedbackSoundEvents = 5;
 		endif;
 
+	endproc;
+
+	export proc void Tick()
+		if (NumQueuedAcks() <= 0) then return; endif;
+		if (!CSoundMgrCln.IsGameRunning() || CSoundMgrCln.GetVolume(CSoundMgrCln.SOUND_VOLTRACK_SPEECH_ACK) <= 0) then
+			m_axAckQueue = 0;
+			return;
+		endif;
+		PlayNextAck();
+	endproc;
+
+	export proc int NumQueuedAcks()
+		return m_axAckQueue.NumEntries();
+	endproc;
+
+	proc void QueueAck(string p_sSound, string p_sUISound)
+		var int iPrio = GetAckPriority(p_sSound);
+		var int i, iC = NumQueuedAcks();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (m_axAckQueue[i].m_sSound == p_sSound) then	// already waiting: keep that one, don't say it twice
+				if (m_axAckQueue[i].m_sUISound.IsEmpty()) then
+					m_axAckQueue[i].m_sUISound = p_sUISound;
+				endif;
+				return;
+			endif;
+		endfor;
+		if (iC >= ACK_QUEUE_MAX) then
+			var int iLow = -1;
+			for (i = 0) cond (i < iC) iter (i++) do
+				if (iLow == -1 || m_axAckQueue[i].m_iPriority < m_axAckQueue[iLow].m_iPriority) then
+					iLow = i;
+				endif;
+			endfor;
+			if (m_axAckQueue[iLow].m_iPriority > iPrio) then return; endif;
+			m_axAckQueue.DeleteEntry(iLow);
+		endif;
+		var CQueuedAck xNew;
+		xNew.m_sSound = p_sSound;
+		xNew.m_sUISound = p_sUISound;
+		xNew.m_iPriority = iPrio;
+		xNew.m_xTime = CTimeMgr.Get().GetTime();
+		m_axAckQueue.AddEntry(xNew);
+	endproc;
+
+	proc void PlayNextAck()
+		if (IsAckPlaying()) then return; endif;
+		var CGameTime xNow = CTimeMgr.Get().GetTime();
+		var int i;
+		for (i = NumQueuedAcks() - 1) cond (i >= 0) iter (i--) do
+			var real fWait = (xNow - m_axAckQueue[i].m_xTime).GetSecondsF();
+			if (fWait > ACK_QUEUE_MAX_WAIT || fWait < 0.0f) then	// too old, the event is not current anymore
+				m_axAckQueue.DeleteEntry(i);
+			endif;
+		endfor;
+		var int iBest = -1, iC = NumQueuedAcks();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (iBest == -1 || m_axAckQueue[i].m_iPriority > m_axAckQueue[iBest].m_iPriority) then
+				iBest = i;
+			endif;
+		endfor;
+		if (iBest == -1) then return; endif;
+		var string sSound = m_axAckQueue[iBest].m_sSound;
+		var string sUISound = m_axAckQueue[iBest].m_sUISound;
+		m_axAckQueue.DeleteEntry(iBest);
+		InvokeFeedbackSound(sSound, CSoundMgrCln.SOUND_VOLTRACK_SPEECH_ACK, -1, false);
+		if (!sUISound.IsEmpty()) then
+			PlayFeedbackSoundEvent(sUISound, "", CSoundMgrCln.SOUND_VOLTRACK_GLOBAL);
+		endif;
+	endproc;
+
+	export static proc int GetAckPriority(string p_sSound)
+		var string s = p_sSound;
+		s.MakeLower();
+		if (s.Find("_endscreen_") != -1) then return 100; endif;
+		if (s.Find("under_attack") != -1 || s.Find("_gate_lost") != -1) then return 90; endif;
+		if (s.Find("_quest_") != -1) then return 85; endif;
+		if (s.Find("_completed") != -1) then return 80; endif;	// building ready ("voice_<class>_completed", "voice_<tribe>_bldg_completed")
+		if (s.Find("_nextage_") != -1) then return 75; endif;
+		if (s.Find("_finished") != -1 || s.Find("_upgradedone") != -1) then return 70; endif;	// invention / upgrade done
+		if (s.Find("_flag_") != -1) then return 65; endif;
+		if (s.Find("_ally_") != -1 || s.Find("_enemy_") != -1 || s.Find("_new_ally") != -1 || s.Find("_neutral_attack") != -1) then return 60; endif;
+		if (s.Find("_ageavailable") != -1) then return 20; endif;	// repeats every 15 s anyway
+		if (s.Find("_mapping") != -1) then return 30; endif;
+		return 50;	// population, resources, items, repair/recycle ...
 	endproc;
 
 	export static proc void GetFeedbackSound(string p_sType, ref string po_rsSoundVoice, ref string po_rsSoundUI)

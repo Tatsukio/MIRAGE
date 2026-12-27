@@ -36,6 +36,8 @@ class CMirageClnMgr
 	var bool					m_bBldgMaxCapacity;
 	var bool					m_bTechtreeStealChecked;
 	var bool					m_bTechtreeSteal;
+	var bool					m_bGeneralAdvancementChecked;
+	var bool					m_bGeneralAdvancement;
 	var bool					m_bAllyBuildupChecked;
 	var bool					m_bAllyBuildup;
 	var bool					m_bAlienCommandsChecked;
@@ -76,6 +78,8 @@ class CMirageClnMgr
 	var array string		m_asCrashRPGChars;
 	var array string		m_asPlayerNames;
 	var array int			m_aiCasualties;
+	var array string		m_asSupplyFilterKeys;
+	var array int			m_aiSupplyFilterDelta;
 	const int				FEEDBACK_TYPES = 16;
 	export static var int	ms_iSDK;
 
@@ -132,6 +136,7 @@ class CMirageClnMgr
 		m_bMaxEpochChecked = false;
 		m_bBldgMaxCapacityChecked = false;
 		m_bTechtreeStealChecked = false;
+		m_bGeneralAdvancementChecked = false;
 		m_bAllyBuildupChecked = false;
 		m_bAlienCommandsChecked = false;
 		m_bAbandon = false;
@@ -204,6 +209,7 @@ class CMirageClnMgr
 		m_bMaxEpochChecked = false;
 		m_bBldgMaxCapacityChecked = false;
 		m_bTechtreeStealChecked = false;
+		m_bGeneralAdvancementChecked = false;
 		m_bAllyBuildupChecked = false;
 		m_bAlienCommandsChecked = false;
 		m_bIsPlayingSequence = false;
@@ -259,6 +265,7 @@ class CMirageClnMgr
 		m_bMaxEpochChecked = false;
 		m_bBldgMaxCapacityChecked = false;
 		m_bTechtreeStealChecked = false;
+		m_bGeneralAdvancementChecked = false;
 		m_bAllyBuildupChecked = false;
 		m_bAlienCommandsChecked = false;
 		m_bIsPlayingSequence = false;
@@ -352,6 +359,82 @@ class CMirageClnMgr
 	export proc int GetSupply(string p_sCllsNm)
 		var int iSuppCount = m_pxSupply^.GetValueI(p_sCllsNm, 0);
 		return iSuppCount;
+	endproc;
+
+	export proc int GetSupplyLimitBonus(^CObj p_pxObj)
+		if (p_pxObj == null) then return 0; endif;
+		var ^CAttribs pxAttr = p_pxObj^.GetAttribs();
+		if (pxAttr == null) then return 0; endif;
+		var string sPath = pxAttr^.GetValue("ObjPath");
+		if (sPath.IsEmpty()) then return 0; endif;
+		return p_pxObj^.GetTechTree().GetValueI(sPath + "/UpdateLimits/max_supply", 0);
+	endproc;
+
+	export proc string GetSupplyLimitToolTip(^CObj p_pxObj)
+		return GetSupplyLimitText(GetSupplyLimitBonus(p_pxObj));
+	endproc;
+
+	export static proc string GetSupplyLimitText(int p_iBonus)
+		if (p_iBonus == 0) then return ""; endif;
+		var string sSign = "+";
+		if (p_iBonus < 0) then sSign = ""; endif;
+		return "/spplmt: " + sSign + p_iBonus.ToString() + CLocalizer.Get().Translate("_MIRAGE_Supply_Limit");
+	endproc;
+
+	export proc int GetActionSupplyLimitBonus(CTechTree p_xTT, string p_sActionPath)
+		if (p_sActionPath.IsEmpty()) then return 0; endif;
+		var ^CTechTree.CNode pxResults = p_xTT.FindNode(p_sActionPath + "/results");
+		if (pxResults == null) then return 0; endif;
+		var string sLocObj = p_xTT.GetValueS(p_sActionPath + "/locations/0", "");
+		var int iBonus;
+		var int i, iC = pxResults^.NumSubs();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var ^CTechTree.CNode pxRes = pxResults^.GetSub(i);
+			if (pxRes == null) then continue; endif;
+			var string sRes = pxRes^.GetValue();
+			if (sRes.Left(9) == "/Objects/") then
+				var int iObj = p_xTT.GetValueI(sRes + "/UpdateLimits/max_supply", 0);
+				var ^CTechTree.CNode pxConv = pxRes^.GetSub("conversion");
+				if (pxConv != null) then
+					var int j, iJC = pxConv^.NumSubs();
+					for (j = 0) cond (j < iJC) iter (j++) do
+						var ^CTechTree.CNode pxC = pxConv^.GetSub(j);
+						if (pxC == null) then continue; endif;
+						if (pxC^.GetSubValue("type") != "activate") then continue; endif;
+						iObj += GetFilterSupplyLimitDelta(pxC^.GetValue(), sRes);
+					endfor;
+				endif;
+				if (iObj > 0) then
+					iBonus += iObj;
+				endif;
+			elseif (sRes.Left(9) == "/Filters/" && !sLocObj.IsEmpty()) then
+				if (pxRes^.GetSubValue("type") == "activate") then
+					iBonus += GetFilterSupplyLimitDelta(sRes, sLocObj);
+				endif;
+			endif;
+		endfor;
+		return iBonus;
+	endproc;
+
+	export proc string GetActionSupplyLimitToolTip(CTechTree p_xTT, string p_sActionPath)
+		return GetSupplyLimitText(GetActionSupplyLimitBonus(p_xTT, p_sActionPath));
+	endproc;
+
+	export proc int GetFilterSupplyLimitDelta(string p_sFilter, string p_sObjPath)
+		if (p_sFilter.Left(9) != "/Filters/" || p_sObjPath.IsEmpty()) then return 0; endif;
+		var string sKey = p_sFilter + "|" + p_sObjPath;
+		var int iIdx = m_asSupplyFilterKeys.FindEntry(sKey);
+		if (iIdx != -1) then return m_aiSupplyFilterDelta[iIdx]; endif;
+		var string sNode = p_sObjPath + "/UpdateLimits/max_supply";
+		var CTechTreeDef xDefBase;
+		var CTechTree xTTBase = CTechTreeMgr.Get().GetTechTree(xDefBase);
+		var CTechTreeDef xDefFilter;
+		xDefFilter.EnableFilter(p_sFilter);
+		var CTechTree xTTFilter = CTechTreeMgr.Get().GetTechTree(xDefFilter);
+		var int iDelta = xTTFilter.GetValueI(sNode, 0) - xTTBase.GetValueI(sNode, 0);
+		m_asSupplyFilterKeys.AddEntry(sKey);
+		m_aiSupplyFilterDelta.AddEntry(iDelta);
+		return iDelta;
 	endproc;
 
 	export proc bool IsSupplyOn()
@@ -463,6 +546,15 @@ class CMirageClnMgr
 
 		m_bTechtreeStealChecked = TryGetValue("Server/GameplayOptions/", "TechtreeSteal", m_bTechtreeSteal, false);
 		return m_bTechtreeSteal;
+	endproc;
+
+	export proc bool CheckGeneralAdvancement()
+		if (m_bGeneralAdvancementChecked) then
+			return m_bGeneralAdvancement;
+		endif;
+
+		m_bGeneralAdvancementChecked = TryGetValue("Server/GameplayOptions/", "GeneralAdvancement", m_bGeneralAdvancement, false);
+		return m_bGeneralAdvancement;
 	endproc;
 
 	export proc bool CheckAllyBuildup()
@@ -761,7 +853,7 @@ class CMirageClnMgr
 					var string sPrefix = "Custom/";
 					var ^CPropDB.CNode pxCustomSettingNode = pxLevelNameNode^.FindNode(sPrefix + p_sSetting, false);
 					if (pxCustomSettingNode != null) then
-					//KLog.LogSpam("Kr1s1m-ALERT", "MirageClnMgr:IsCustomMapSetting Custom Setting " + p_sSetting + " found.");
+						//KLog.LogSpam("Kr1s1m-ALERT", "MirageClnMgr:IsCustomMapSetting Custom Setting " + p_sSetting + " found.");
 						var string sValue = pxCustomSettingNode^.Value();
 						bCustom = (sValue.IsEmpty() || sValue.ToInt() == 1);
 					else//Kr1s1m: ...custom setting was not found, so check for modifications in the LevelSettings branches
@@ -945,12 +1037,16 @@ class CMirageClnMgr
 			var ^CPropDB.CNode pxServerNode = pxLevelSettingsBackupNode^.Get("Server");
 			if (pxMultiplayerNode != null) then
 				var int i, iM = pxMultiplayerNode^.NumSubs();
+				//KLog.LogSpam("Kr1s1m", "pxMultiplayerNode^.NumSubs()==" + iM.ToString());
 				for (i = 0) cond (i < iM) iter (i++) do
 					var ^CPropDB.CNode pxMultiplayerSettingNode = ^(pxMultiplayerNode^.Get(i));
 					var string sSettingName = pxMultiplayerSettingNode^.Name();
+					//KLog.LogSpam("Kr1s1m", "pxMultiplayerSettingNode^.Name()==" + sSettingName);
 					var string sValue = pxMultiplayerSettingNode^.Value();
+					//KLog.LogSpam("Kr1s1m", "pxMultiplayerSettingNode^.Value()==" + sValue);
 					var string sPath = pxMultiplayerNode^.Name() + "/" + sSettingName;
 					var string sConfValue = CClientWrap.GetUserProfileValue(sPath, "");
+					//KLog.LogSpam("Kr1s1m", "Setting's UserProfile value==" + sConfValue);
 					if (sValue != sConfValue) then
 						if (p_bRestore) then
 							CClientWrap.SetUserProfileValue(sPath, sValue);
@@ -1316,6 +1412,7 @@ class CMirageClnMgr
 	///////
 	export proc ^CMapInfoList.CMapInfo GetHostMapInfo()
 		var string sFileName = CClientWrap.GetUserProfileValue("Multiplayer/LastSelectedMap", "");
+		//KLog.LogSpam("ParaworldFan", "MirageClnMgr: sFileName==" + sFileName);
 		//Adding MapInfoList
 		var ^CMapInfoList pxMapInfoList = CMultiPlayerClientMgr.Get().GetMapInfoList();
 		//

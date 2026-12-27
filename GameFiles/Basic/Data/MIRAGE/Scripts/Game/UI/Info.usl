@@ -680,7 +680,7 @@ class CAttribIcon
 			sBitmap += "rangeattack";
 			if (pxA != null) then
 				if (pxA^.GetValueFloat("rangeduration") > 0.0) then
-//					sTTAddon += " %"+"/wpndrtn: "+CLocalizer.Get().Translate("_MIRAGE_WeaponDuration")+((/*60.0f*/pxA^.GetValueFloat("rangeduration")).ToInt()).ToString()+CLocalizer.Get().Translate("_MIRAGE_WeaponDuration_Suffix")+"%";
+//					sTTAddon += " %" + "/wpndrtn: " + CLocalizer.Get().Translate("_MIRAGE_WeaponDuration") + ((/*60.0f*/pxA^.GetValueFloat("rangeduration")).ToInt()).ToString() + CLocalizer.Get().Translate("_MIRAGE_WeaponDuration_Suffix") + "%";
 					sTTAddon += " %" + "/wpndrtn: " + ((/*60.0f*/pxA^.GetValueFloat("rangeduration")).ToInt()).ToString() + CLocalizer.Get().Translate("_MIRAGE_WeaponDuration_Suffix") + "%";
 				endif;
 				if (pxA^.GetValueFloat("range_piercing") > 0.0) then
@@ -1385,6 +1385,7 @@ class CUnitIcon
 			elseif (iSupply > 1) then
 				sTTText += "/spplcnt: " + iSupply.ToString() + CLocalizer.Get().Translate("_MIRAGE_Supply_2");
 			endif;
+			sTTText += CMirageClnMgr.Get().GetSupplyLimitToolTip(pxParentObj);
 			m_pxUnitIcon^.SetToolTipText( sTTTitle, sTTText );
 			sTTText = CClientWrap.GetUIMgr().GetToopTipText( "_iw_hitpoints", sTTTitle);
 			m_pxHitpoints^.SetToolTipText( sTTTitle, sTTText );
@@ -1467,7 +1468,7 @@ class CWorkerIcon
 	export proc bool OnDoubleClick()
 		if (!m_xHdnl.IsValid()) then return true; endif;
 		var vec3 vPos = m_xHdnl.GetObj()^.GetPos();
-		if (vPos != {0.0,0.0,0.0}) then
+		if (vPos != {0.0, 0.0, 0.0}) then
 			CMultiCameraController.Get().SetCameraTarget(vPos);
 		endif;
 		return true;
@@ -1817,7 +1818,9 @@ class CInfo inherit CAlphaMaskedStaticCtrl
 						// get pxAttr from her animal
 					endif;
 					var ^CObj pxInvObj = pxObj;
-					if (pxInvObj != null) then
+					if (pxInvObj != null && pxInvObj^.GetOwner() != CGameWrap.GetClient().GetPlayerID()) then
+						ShowOtherPlayersItem(pxInvObj);
+					elseif (pxInvObj != null) then
 						var ^CClientInventory pxInv = pxInvObj^.GetInventory();
 						var CClntHndl xInvOwner;
 						if (pxInv != null) then
@@ -2266,8 +2269,44 @@ class CInfo inherit CAlphaMaskedStaticCtrl
 			sFrontQueued = "Q_";
 		endif;
 		var CClntHndl xInvalid, xValid = m_pxItemslot^.GetItemOwner();
-		CEvt_GamePlayCommand.Send(xValid, sFrontQueued + "ReleaseItem", xInvalid, {0.0,0.0,0.0}, m_pxItemslot^.GetItemName());
+		CEvt_GamePlayCommand.Send(xValid, sFrontQueued + "ReleaseItem", xInvalid, {0.0, 0.0, 0.0}, m_pxItemslot^.GetItemName());
 		return true;
+	endproc;
+
+	static proc bool IsItemVisibleForMe(^CObj p_pxObj)
+		if (p_pxObj == null) then return false; endif;
+		var int iOwner = p_pxObj^.GetOwner();
+		if (iOwner < 0) then return false; endif;
+		if (iOwner == CGameWrap.GetClient().GetPlayerID()) then return true; endif;
+		return CGameWrap.GetDiplomacyMgr().GetTheirOpinion(iOwner) == 2;
+	endproc;
+
+	proc void ShowOtherPlayersItem(^CObj p_pxObj)
+		var CClntHndl xNone;
+		m_pxItemslot^.Configure("", xNone, false);
+		m_pxItemslot^.SetVisible(false);
+		if (!IsItemVisibleForMe(p_pxObj)) then return; endif;
+		var ^CAttribs pxAttr = p_pxObj^.GetAttribs();
+		var string sClass, sHelp;
+		if (pxAttr != null) then
+			sClass = pxAttr^.GetValue("inventory_item_class");
+			sHelp = pxAttr^.GetValue("inventory_item_help");
+		endif;
+		var ^CClientInventory pxInv = p_pxObj^.GetInventory();
+		if (sClass.IsEmpty() && pxInv != null && pxInv^.Count() >= 1) then
+			var CClntHndl xItem = pxInv^.GetItem(0);
+			if (xItem.IsValid()) then
+				sClass = xItem.GetObj()^.GetClassName();
+				sHelp = CHelpMenu.GetObjHelpitemKey(xItem.GetObj());
+			endif;
+		endif;
+		if (sClass.IsEmpty() || !CGameInst.GetBitmapMgr().BlendSourceExists(sClass)) then return; endif;
+		m_pxItemslot^.SetBitmap(CGameInst.GetBitmapMgr().GetBlendBitmap("2, layer " + sClass)^.GetBitmap());
+		if (sHelp.IsEmpty()) then sHelp = sClass; endif;
+		var string sTTTitle, sTTText;
+		sTTText = CClientWrap.GetUIMgr().GetToopTipText(sHelp, sTTTitle);
+		m_pxItemslot^.SetToolTipText(sTTTitle, sTTText);
+		m_pxItemslot^.SetVisible(true);
 	endproc;
 
 endclass;
