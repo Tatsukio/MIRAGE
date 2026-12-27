@@ -25,6 +25,7 @@ General:
  - Fixed a bug which was leaving a building corpse parts after the main building part decayed or was harvested on modular buildings
  - Fixed issue when Buildup turrets wont detect enemy near its owner unit, even if the enemy very close to it and not attack enemy as result
  - Fixed bug that were resetting GameSpeed to 1.0000 after Seqeunce end
+ - Fixed bug with prodcution building doors animation playing when unit spawned through script in that building
  - Ships now take down their sails when they are idle
  - Chat window has been increased and now uses multiline
  - Added chat player colors to the recipient selection dropdown menu (in match only)
@@ -55,6 +56,12 @@ General:
  - Stats decreasing auras from now on work on world animals
  - Added skull cost and resource gain displaying in trade buildings
  - Translations for all quotes added
+ - Allies from now on can see what artifact the allied player's unit is carrying right now
+ - If UnitSupplies is enbled on Server from now on each building which were increasing the supply limit will show how much supplies it will increase
+ - Host ProfileName from now on displayed next to IP adress in IP adress history
+ - From now on when TechTreeSteal option enabled on Server the Army Controller highlighting, audio and text message will appear when Player can enter new epoch for captured races too
+ - Last selected unit stance from now on saved and restored if the unit will be ressurected after death by Tarna or shaman
+ - If unit with area damage by accident attacked the neutral wild animal, it turned hostile and started attacking that unit, your other units no longer ignoring agression from hostile animal
 
 Multiplayer campaign and maps with custom gameplay:
  - Fixed crash during CrashRPG and BFPW Highland maps loading
@@ -65,6 +72,7 @@ Multiplayer campaign and maps with custom gameplay:
  - On CrashRPG Map Host Difficulty default value is 9 from now on
  - Disabled revealing for remaining player units after all HQ's are destroyed for Multiplayer Campaign mode
  - CrashRPG SEAS HQ are no longer invulnerable
+ - Villains from now on cant pickup artifacts
 
 Campaign maps:
  - Fixed a bug that prevented boosterpack missions from being started
@@ -81,6 +89,7 @@ Campaign maps:
  - Fixed Mission B4-3: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
  - Fixed Mission B4-3: in the seas version fixed text in dialog scene, where dustrider was still referring to SEAS as "Pirates"
  - Pirate captain from now on will have saber instead of sword in missions 5,6,7,B42,B43
+ - Telescope tower ruins from now on Update its description and start playing animation when finished repairing
 
 Heroes:
  - Fixed missing zeppelin in Larry, Barry and Harry building menus
@@ -91,6 +100,7 @@ Dustriders:
  - Floating harbour's turtles from now on playing death animation when harbour is destroyed
  - Shaman termites no longer use up the cooldown without effect when the shaman has to walk again to reach the target
  - Reworked behavior of the ankylosaurus catapult velociraptor dino ammo, they became smarter
+ - Added proper building limit for animal farms
 
 Dragon Clan:
  - Increasing paddy and bamboofarm capacity by 2 workers on age 6 now requires researching an upgrade at headquarters
