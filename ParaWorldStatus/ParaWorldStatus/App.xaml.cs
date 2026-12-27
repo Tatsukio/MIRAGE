@@ -18,7 +18,8 @@ namespace ParaWorldStatus;
 /// ParaWorldStatus.exe in Tools\ParaWorldStatus: shows the game state in Discord (rich presence) and starts the launcher
 /// when someone clicks "Join". The game writes its state to %APPDATA%\SpieleEntwicklungsKombinat\Paraworld\DiscordState.
 /// When the host of a network multiplayer match with at least two human players starts the match, it posts the match
-/// info to the match webhook (<see cref="MatchWebhookAddress"/>; off with --no-match-webhook).
+/// info to the match webhook (<see cref="MatchWebhookAddress"/>; off with --no-match-webhook), and changes that
+/// message to the result (with the replay) when the match is over (<see cref="MatchWebhook"/>).
 /// <para>--encode-webhook "&lt;address&gt;": writes the encoded address for MatchWebhookAddress.cs to webhook_data.txt and exits.</para>
 /// </summary>
 public partial class App : Application
@@ -100,18 +101,12 @@ public partial class App : Application
             WebhookSender sender = new(m_http, webhook, log);
             DiscordAppAssets assets = new(m_http, log);
             string version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "?";
+            MatchWebhook matches = new(sender, () => assets.GetAsync(), maps, version, paths.DiscordStateDir, log);
+            reporter = matches.Reporter;
             watcher.StateChanged += p_State =>
             {
-                if (reporter.OnState(p_State))
-                {
-                    log.Info($"Match started ({p_State.Humans} humans, {p_State.Players.Count} players): sending the match webhook.");
-                    DateTime startUtc = DateTime.UtcNow;
-                    _ = Task.Run(async () =>
-                    {
-                        string? image = MatchMessage.GetMapImageUrl(await assets.GetAsync().ConfigureAwait(false), maps, p_State);
-                        _ = await sender.SendAsync(MatchMessage.BuildJson(p_State, maps, startUtc, version, image)).ConfigureAwait(false);
-                    });
-                }
+                Task? send = matches.OnState(p_State);
+                send?.ContinueWith(p_T => log.Error($"Match webhook: {p_T.Exception?.GetBaseException().Message}"), TaskContinuationOptions.OnlyOnFaulted);
             };
         }
         else

@@ -1,14 +1,167 @@
 // USL Class file for the Discord rich presence state integration for MIRAGE - Game only
 // Version 1 - 2022-12-30, 2026-12-18: Host / Humans / Players for the match webhook (still GSRVersion 1)
 // 2026-12-19: players only after loading, HQ number when ChooseHQ is on, translated AI names
+// 2026-12-26: version, lobby name, and on the host's end screen the result and the replay of the match
+// 2026-12-26: host = the computer that runs the server (client id 0); MatchId per loaded match; the server
+//             announces every player's game over (MatchOutcome), so the host writes the final result and saves
+//             the replay as soon as the match is decided, also while it only watches after a defeat
 //
 // Usage:
 // CGameStateReporterGame.CheckState();
 
 class CGameStateReporterGame
 
+	// file name of the replay saved for this match (empty: none yet)
+	static var string	ms_sReplay;
+	// id of the loaded match (new while a game loads, also for Retry)
+	static var string	ms_sMatchId;
+	static var int		ms_iMatchCounter;
+	// game over per player (owner id): 0 none, 1 win, 2 lose, 3 draw; the match is decided with the first win / draw
+	static var array int	ms_aiOutcome;
+	static var bool		ms_bDecided;
+	// the replay name the end screen's "Save replay" suggests (LoadGameMenu), e.g.
+	// 27_12_2026_MIRAGE_2_6_8_Deathmatch_on_<level>_(3_players); made when the replay is saved
+	static var string	ms_sReplayName;
+
+	// the computer that runs the server of a network match (the only one that can save its replay) reports it
+	export static proc bool IsMatchHost()
+		var ^CLevelInfo pxLevelInfo = ^(CGameWrap.GetClient().GetLevelInfo());
+		return pxLevelInfo != null && pxLevelInfo^.IsMultiplayer() && !CMultiPlayerClientMgr.Get().GetSkirmishMode() && CClientWrap.HasServer() && CGameWrap.GetClientID() == CMultiPlayerClientMgr.GetHostID();
+	endproc;
+
+	static proc string MakeReplayName()
+		var string sMirageVersion = CMirageClnMgr.MODNAME + "_" + CMirageClnMgr.VERSION;
+		sMirageVersion.Replace(".", "_");
+		var string sGameMode;
+		var int iGameType = CClientWrap.GetUserProfileValueI("Multiplayer/GameType", 3);
+		switch (iGameType)
+			case (0) do sGameMode = "Deathmatch"; endcase;
+			case (1) do sGameMode = "Domination"; endcase;
+			case (2) do sGameMode = "Defender"; endcase;
+			case (3) do sGameMode = "Custom"; endcase;
+			case (4) do sGameMode = "Campaign"; endcase;
+			case default do sGameMode = "Unknown_gamemode"; endcase;
+		endswitch;
+		var string sMap = "Unknown_map";
+		var ^CPropDB.CNode pxBaseNode = CGameWrap.GetClient().GetLevelInfo().GetGenericData().FindNode("Base", false);
+		if (pxBaseNode != null) then
+			var ^CPropDB.CNode pxLevelNameNode = pxBaseNode^.FindNode("LevelName", false);
+			if (pxLevelNameNode != null) then
+				sMap = pxLevelNameNode^.Value();
+			endif;
+		endif;
+		var int iNumPlayers = CClientWrap.GetUserProfileValueI("Multiplayer/NumPlayers", 2);
+		var string sReplayName = CTime.CurrentTime().ToFormatString("%d_%m_%Y") + "_" + sMirageVersion + "_" + sGameMode + "_on_" + sMap + "_(" + iNumPlayers.ToString() + "_players)";
+		sReplayName.Replace(" ", "_");
+		sReplayName.Replace(",", "_");	// the state line separates fields with ','
+		return sReplayName;
+	endproc;
+
+	static proc void SaveReplay()
+		if (!IsMatchHost()) then return; endif;
+		var CConfig xConf;
+		if (xConf.GetB("Pest/Global/RecordReplay", false)) then
+			// the same folder as the end screen's "Save replay" (LoadGameMenu); the state gets the full path
+			var ^CUserProfileList pxList = ^(CClientWrap.GetUserProfileList());
+			var string sFile = pxList^.GetReplayPath() + CGameStateReporter.REPLAY_FILE;
+			CEvt_SaveReplay.Send(sFile);
+			ms_sReplay = sFile;
+			ms_sReplayName = MakeReplayName();
+		endif;
+	endproc;
+
+	// EndScreen: the statistics of the match arrived. The host of a network match saves the replay
+	// for ParaWorldStatus and writes the result.
+	export static proc void OnStatistics()
+		SaveReplay();
+		CheckState();
+	endproc;
+
+	// Game event "MatchOutcome\t<owner>\tGameOver\tMultiplayer\t<Win|Lose|Draw>[\t<reason>]" (CGameOverMgr sends
+	// every player's game over to all clients). The first win or draw decides the match: the host saves the replay
+	// and writes the final result; later wins (team members) update it.
+	export static proc void OnMatchOutcome(array string p_asVal)
+		KLog.LogWarn("CGameStateReporter", "MatchOutcome " + p_asVal.NumEntries().ToString() + " host " + IsMatchHost().ToString());
+		if (p_asVal.NumEntries() < 5 || !IsMatchHost()) then return; endif;
+		var int iOwner = p_asVal[1].ToInt();
+		if (iOwner < 0 || iOwner > 7) then return; endif;
+		if (ms_aiOutcome.NumEntries() < 8) then ms_aiOutcome = 8; endif;
+		var bool bWin = p_asVal[4] == "Win";
+		if (!bWin && p_asVal.NumEntries() > 5 && !p_asVal[5].IsEmpty()) then
+			bWin = CMirageClnMgr.IsWinReason(p_asVal[5]);
+		endif;
+		if (bWin) then
+			ms_aiOutcome[iOwner] = 1;
+		elseif (p_asVal[4] == "Draw") then
+			ms_aiOutcome[iOwner] = 3;
+		else
+			ms_aiOutcome[iOwner] = 2;
+		endif;
+		if ((bWin || p_asVal[4] == "Draw") && !ms_bDecided) then
+			ms_bDecided = true;
+			SaveReplay();
+			RequestFreshStatistics();
+		endif;
+		CheckState();
+	endproc;
+
+	// The host's statistics are those of its own end screen; when the match is decided later (the host only watched),
+	// new ones are requested and the result is written again when they arrive (at most 20 s).
+	static proc void RequestFreshStatistics()
+		var ^CStatisticMgrClient pxStat = ^(CGameWrap.GetStatisticMgr());
+		if (pxStat == null) then return; endif;
+		var int iStamp = -1;
+		if (pxStat^.HasData()) then iStamp = pxStat^.GetLastTimeStamp(); endif;
+		pxStat^.RequestStatistics();
+		new CGameStateReporterStatsWait(iStamp);
+	endproc;
+
+	export static proc void OnFreshStatistics()
+		CheckState();
+	endproc;
+
+	// Game event "GameOver\tMultiplayer\t<Win|Lose|Draw>[\t<reason>]" for this player: the host's own game over counts
+	// as an outcome too (also if the server's MatchOutcome for it doesn't come).
+	export static proc void OnOwnGameOver(array string p_asVal)
+		if (p_asVal.NumEntries() < 3 || !IsMatchHost()) then return; endif;
+		SaveReplay();	// the replay up to the host's own game over (saved again when the match is decided later)
+		var array string asOutcome;
+		asOutcome.AddEntry("MatchOutcome");
+		asOutcome.AddEntry(CClientWrap.GetClient().GetPlayerID().ToString());
+		var int i, iC = p_asVal.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			asOutcome.AddEntry(p_asVal[i]);
+		endfor;
+		OnMatchOutcome(asOutcome);
+	endproc;
+
+	static proc bool IsAnnouncedWinner(int p_iOwner)
+		return p_iOwner >= 0 && p_iOwner < ms_aiOutcome.NumEntries() && ms_aiOutcome[p_iOwner] == 1;
+	endproc;
+
+	// outside a running match (menu, lobby, loading): the next match gets a new id and starts without result
+	static proc bool IsBetweenMatches(int p_iState)
+		return p_iState == CUIStateMgr.STATE_LOADING || p_iState == CUIStateMgr.STATE_STARTSKIRMISHGAME || p_iState == CUIStateMgr.STATE_MAINMENU || p_iState == CUIStateMgr.STATE_INVALID || p_iState == CUIStateMgr.STATE_RELOADGAME || p_iState == CUIStateMgr.STATE_LOADGAMEMENU || p_iState == CUIStateMgr.STATE_MULTIPLAYERSELECT || p_iState == CUIStateMgr.STATE_MULTIPLAYERPREGAME || p_iState == CUIStateMgr.STATE_NEWMULTIPLAYERPREGAME || p_iState == CUIStateMgr.STATE_MULTIPLAYERLOBBY || p_iState == CUIStateMgr.STATE_NEWMULTIPLAYERLOBBY;
+	endproc;
+
+	// id of the running match, made with its first state in the game (a network game may load without a loading state)
+	static proc string GetMatchId()
+		if (ms_sMatchId.IsEmpty()) then
+			ms_iMatchCounter++;
+			ms_sMatchId = Random.GetInt().ToString() + "-" + ms_iMatchCounter.ToString();
+		endif;
+		return ms_sMatchId;
+	endproc;
+
 	export static proc void CheckState()
 		var int iState = CUIStateMgr.Get().GetState();
+		if (IsBetweenMatches(iState)) then
+			ms_sReplay = "";
+			ms_sReplayName = "";
+			ms_aiOutcome = 0;
+			ms_bDecided = false;
+			ms_sMatchId = "";
+		endif;
 
 		if (iState == CUIStateMgr.STATE_INVALID || iState == CUIStateMgr.STATE_MAINMENU || iState == CUIStateMgr.STATE_SKIRMISH) then
 			CGameStateReporter.SetState("In mainmenu");
@@ -113,7 +266,10 @@ class CGameStateReporterGame
 			var int iMaxPlayers = pxLevelInfo^.GetNumPlayers();
 			var int iNumPlayers = iMaxPlayers;
 			var CGameStateMatchInfo xMatch;
-			xMatch.m_bHost = CGameWrap.GetClientID() == CMultiPlayerClientMgr.GetHostID();
+			xMatch.m_bHost = IsMatchHost();
+			if (!IsBetweenMatches(p_iState)) then
+				xMatch.m_sMatchId = GetMatchId();
+			endif;
 			// While loading, the slots may not be final yet: the players are written once the game runs
 			// (the webhook sends the first state with players).
 			var bool bLoading = p_iState == CUIStateMgr.STATE_LOADING || p_iState == CUIStateMgr.STATE_LOADGAMEMENU || p_iState == CUIStateMgr.STATE_STARTSKIRMISHGAME || p_iState == CUIStateMgr.STATE_RELOADGAME || p_iState == CUIStateMgr.STATE_CONTINUECAMPAIGN;
@@ -132,11 +288,21 @@ class CGameStateReporterGame
 					if (sName.Find("_") == 0) then sName = CLocalizer.Get().Translate(sName); endif;
 					var int iHQ;
 					if (bChooseHQ) then iHQ = pxPlayerSlot^.GetHeadQuater() + 1; endif;
-					xMatch.AddPlayer(sName, pxPlayerSlot^.GetTribe(), pxPlayerSlot^.GetTeam(), pxPlayerSlot^.IsAIPlayer(), iHQ);
+					xMatch.AddPlayer(sName, pxPlayerSlot^.GetTribe(), pxPlayerSlot^.GetTeam(), pxPlayerSlot^.IsAIPlayer(), iHQ, pxPlayerSlot^.GetColor());
 				endif;
 			endfor;
 
 			if (bMultiplayer && !CMultiPlayerClientMgr.Get().GetSkirmishMode()) then
+				if (xMatch.m_bHost) then
+					var string sGameName = CClientWrap.GetUserProfileValue("Multiplayer/GameName", "");
+					sGameName.TrimLeft();
+					sGameName.TrimRight();
+					xMatch.SetInfo(CMirageClnMgr.MODNAME + " " + CMirageClnMgr.VERSION + CMirageClnMgr.BUILD, sGameName);
+					if (p_iState == CUIStateMgr.STATE_GAMEEND || ms_bDecided) then
+						AddResult(^xMatch);
+						xMatch.m_bFinal = ms_bDecided;
+					endif;
+				endif;
 				if (!pxGame^.GetAttrib("mirage_ip").IsEmpty()) then
 					//Get server public ip if exist
 					sServer = pxGame^.GetAttrib("mirage_ip");
@@ -161,6 +327,56 @@ class CGameStateReporterGame
 		return true;
 	endproc;
 
+	// Duration and per player kills / lost units / razed buildings / gathered food+wood+stone from the statistics.
+	// Without statistics (match decided while they were never sent): the players with the announced winners only.
+	static proc void AddResult(^CGameStateMatchInfo p_pxMatch)
+		var ^CStatisticMgrClient pxStat = ^(CGameWrap.GetStatisticMgr());
+		if (pxStat == null || !pxStat^.HasData()) then
+			// the host's end screen or a decided match without statistics (yet): players with the known winners
+			AddResultWithoutStatistics(p_pxMatch);
+			return;
+		endif;
+		pxStat^.PrepareData();
+		p_pxMatch^.m_iDuration = Math.Max(0, (pxStat^.GetLastTimeStamp() - pxStat^.GetFirstTimeStamp()) / 10);
+		var int i;
+		for (i = 0) cond (i < 8) iter (i++) do
+			if (!pxStat^.PlayerExists(i)) then continue; endif;
+			var string sName = pxStat^.GetPlayerName(i);
+			if (sName.Find("_") == 0) then sName = CLocalizer.Get().Translate(sName); endif;
+			var int iKills = pxStat^.GetSumPos(i, CTableData.Fights_EnemiesKilled.ToInt());
+			var int iLost = -pxStat^.GetSumNeg(i, CTableData.Fights_UnitsLost.ToInt());
+			var int iRazed = pxStat^.GetSumPos(i, CTableData.Fights_BuildingsRazed.ToInt());
+			var int iRes = pxStat^.GetSumPos(i, CTableData.Economical_Food.ToInt()) + pxStat^.GetSumPos(i, CTableData.Economical_Wood.ToInt()) + pxStat^.GetSumPos(i, CTableData.Economical_Stone.ToInt());
+			p_pxMatch^.AddResult(sName, pxStat^.IsWinner(i) || IsAnnouncedWinner(i), iKills, iLost, iRazed, iRes);
+		endfor;
+		if (p_pxMatch^.m_bResult) then
+			p_pxMatch^.m_sReplay = ms_sReplay;
+			p_pxMatch^.m_sReplayName = ms_sReplayName;
+		endif;
+	endproc;
+
+	static proc void AddResultWithoutStatistics(^CGameStateMatchInfo p_pxMatch)
+		var ^CLevelInfo pxLevelInfo = ^(CGameWrap.GetClient().GetLevelInfo());
+		if (pxLevelInfo == null) then return; endif;
+		var int iIter, iMaxPlayers = pxLevelInfo^.GetNumPlayers();
+		var CPlayerSlotID xIter;
+		for (xIter = CPlayerSlotID.First()) cond (xIter <= CPlayerSlotID.Last()) iter (xIter.Incr()) do
+			if (iIter >= iMaxPlayers) then break; endif;
+			iIter++;
+			var ^CLevelInfo.CPlayerSlot pxPlayerSlot = ^(pxLevelInfo^.GetPlayerSlot(xIter));
+			if (pxPlayerSlot^.IsFree()) then continue; endif;
+			var string sName = pxPlayerSlot^.GetName();
+			if (pxPlayerSlot^.IsAIPlayer() && sName == "AI") then sName = "_UI_PlLiWind_Option_AI"; endif;
+			if (sName.Find("_") == 0) then sName = CLocalizer.Get().Translate(sName); endif;
+			p_pxMatch^.AddResult(sName, IsAnnouncedWinner(pxPlayerSlot^.GetOwner()), -1, -1, -1, -1);
+		endfor;
+		p_pxMatch^.m_iDuration = -1;
+		if (p_pxMatch^.m_bResult) then
+			p_pxMatch^.m_sReplay = ms_sReplay;
+			p_pxMatch^.m_sReplayName = ms_sReplayName;
+		endif;
+	endproc;
+
 	static proc string GetAdditionalInfo(int p_iState)
 		var string sAdditionalInfo;
 		if (p_iState == CUIStateMgr.STATE_OPTIONSMENU) then
@@ -179,6 +395,37 @@ class CGameStateReporterGame
 			return sAdditionalInfo = "reading help";
 		endif;
 		return sAdditionalInfo;
+	endproc;
+
+endclass;
+
+
+// waits for the statistics requested when the match was decided (CGameStateReporterGame.RequestFreshStatistics)
+class CGameStateReporterStatsWait inherit CWindow
+
+	var int	m_iTimer;
+	var int	m_iTicks;
+	var int	m_iStamp;
+
+	export constructor(int p_iStamp)
+		SetSize(0, 0);
+		m_iStamp = p_iStamp;
+		m_iTimer = SetTimer(1000, true);
+	endconstructor;
+
+	proc bool OnTimer(int p_iTimerID)
+		if (p_iTimerID != m_iTimer) then return true; endif;
+		m_iTicks++;
+		var ^CStatisticMgrClient pxStat = ^(CGameWrap.GetStatisticMgr());
+		var bool bNew = pxStat != null && pxStat^.HasData() && pxStat^.GetLastTimeStamp() != m_iStamp;
+		if (bNew || m_iTicks >= 20) then
+			UnsetTimer(m_iTimer);
+			if (bNew) then
+				CGameStateReporterGame.OnFreshStatistics();
+			endif;
+			Destroy();
+		endif;
+		return true;
 	endproc;
 
 endclass;

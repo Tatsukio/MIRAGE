@@ -18,6 +18,36 @@ ParaWorld as your Discord status (rich presence), and lets friends join your mul
 5. "Join" / "Spectate" in Discord starts `MIRAGE Launcher.exe -PWSJoin -<secret>`; the launcher checks the add-ons and
    starts the game with `-autoconnect`.
 
+## Match webhook
+
+When the host of a network multiplayer match with at least two human players starts the match, ParaWorldStatus posts
+"Multiplayer match started" (map, mode, setting, add-ons, players by team) to the match webhook
+(`MatchWebhookAddress.cs`; off with `--no-match-webhook`). When the match is over (the host's game leaves it), the same
+message is changed to "Multiplayer match ended":
+
+- duration (game time of the statistics), winner (the team, or the winners' names), and per player kills, lost units,
+  razed buildings and gathered food + wood + stone, from the host's end screen (state fields `Duration`, `Stats`);
+- the host's replay of the match, saved by the game as `MIRAGE_match_replay.rpl` in its replay folder (2.3.4; before `DiscordState\match_replay.rpl`, which the game does not write) (only when
+  "RecordReplay" is on), attached as `<version> ~ <mode> ~ <lobby name or map> ~ <yyyy-MM-dd HH-mm>.rpl`. It is attached
+  only if it was written after the match started and is at most 10 MB;
+- without an end screen (the host left early) the winner is "Unknown" and the duration is the time since the start.
+
+Only the computer that runs the server reports (state `Host=1`: it has the server and client id 0; it is also the only
+one that can save the replay), so a match is never sent twice. The server announces every player's game over to all
+clients (`MatchOutcome`); as soon as a player wins (or a draw), the host's game writes the final result (`Final=1`) and
+saves the replay, and the message is changed right then (3 s later, so that every team member's win is in), also when
+the host lost before and only watches. Without statistics the players are listed with the winners only
+(`Stats` values -1, `Duration=-1`: time since the start). Every loaded match has a new `MatchId`: Retry ends the old
+match and starts the new one even if the game never leaves the match states.
+
+The replay is read with file sharing (the game may still hold it open). If the change with the replay fails, the
+message is changed without it; if the change fails, the result is posted as a new message. Players show their player
+colour as a coloured heart (Players field `Name|Tribe|Team|AI|HQ|Color`). Everything is logged to
+`%APPDATA%\SpieleEntwicklungsKombinat\Paraworld\MIRAGE_ParaWorldStatus.log`.
+
+Every match keeps the id of its own start message (`MatchWebhook`), so the result never goes to another match's
+message; if the start message failed, the result is posted as a new message.
+
 The launcher starts ParaWorldStatus before every game when "EnableDiscordStatus" is on; PWKiller ends it after the
 game.
 
