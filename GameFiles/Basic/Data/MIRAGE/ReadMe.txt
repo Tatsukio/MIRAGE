@@ -128,7 +128,8 @@ SEAS:
  - Jail model now has all the necessary links and selection volume
  - New models added: rally point and harbour rally point
  - New buildings textures for jungle setting added
- - Fixed a bug that caused parasite effects to never end.
+ - Fixed a bug that caused parasite effects to never end
+ - Fixed unit and upgrades order in jail, fixed jail pos in build menu
  - Seas scorpion HP during the build procces reduced to 7000
  - Seas scorpion skulls during the build process reduced to 250
  - Taslow machine now correctly appears when Taslow reaches tier 4 instead of incorrectly requiring him to be tier 5
