@@ -68,6 +68,11 @@ class CNewPyramid inherit CAlphaMaskedStaticCtrl
 	var int			m_iScalpsTimer;
 	static var bool	ms_bDisableCache;
 	static var CObjList	ms_xHoverGroup;	// units of the hovered CGroupButton
+	var string			m_sLayoutReserveSent;	// ACLayoutGroup: last LayoutIcon list sent to the server
+	var int				m_iLayoutReserveTick;
+	var array int		m_aiPendingHireLevel;	// ACLayoutGroup v5: hire orders sent, not yet counted by the server: their level
+	var array int		m_aiPendingHireTicks;	// 100 ms ticks left before such an order is dropped (server refused / lag)
+	var array int		m_aiLevelCountSeen;		// objects_lvl_N + virtual_units_N at the last tick (-1: not read yet)
 
 	///constructor
 	export constructor()
@@ -500,6 +505,102 @@ class CNewPyramid inherit CAlphaMaskedStaticCtrl
 		if (pxIGS == null) then return; endif;
 		var ^CCommandBar pxCmd = pxIGS^.GetCmdBar();
 		if (pxCmd != null) then pxCmd^.OnACLayoutChanged(); endif;
+	endproc;
+
+	///ACLayoutGroup: the server checks the level limits itself when a hire order arrives (CRequirementsMgr.CheckUnits),
+	///so it is told which LayoutIcons the AC shows: "level,class,count;..." with the player's generic event
+	///"ACLayoutReserve&<player>&<code>&<list>" (v5; v4 used a game command to an own object, which never reached the
+	///handler). Sent only when the list changed (checked by the 100 ms timer every 0.5 s), once the game code is known.
+	proc void SyncLayoutReserve()
+		var string sCode = CGameInst.GetGameCode();
+		if (!LayoutAllowed() || sCode.IsEmpty()) then return; endif;
+		var array string asKeys;
+		var array int aiCounts;
+		var int i, iC = m_pxTribeView^.TotalSlotCount();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var ^CPyramidCard pxCard = GetCard(i);
+			if (pxCard == null || !pxCard^.IsLayoutIcon()) then continue; endif;
+			var string sKey = m_pxTribeView^.SlotIndex2Level(i).ToString() + "," + pxCard^.GetObjClass();
+			var int iIdx = asKeys.FindEntry(sKey);
+			if (iIdx == -1) then
+				asKeys.AddEntry(sKey);
+				aiCounts.AddEntry(1);
+			else
+				aiCounts[iIdx] += 1;
+			endif;
+		endfor;
+		var string sData;
+		iC = asKeys.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (i > 0) then sData += ";"; endif;
+			sData += asKeys[i] + "," + aiCounts[i].ToString();
+		endfor;
+		var string sKey = sCode + "|" + sData;	// a new game code (new match) sends again
+		if (sKey == m_sLayoutReserveSent) then return; endif;
+		var int iPlayer = CGameWrap.GetClient().GetPlayer().GetID();
+		CEvt_GenericEvent.Send("ACLayoutReserve&" + iPlayer.ToString() + "&" + sCode + "&" + sData);
+		m_sLayoutReserveSent = sKey;
+	endproc;
+
+	///ACLayoutGroup v5: a hire button was clicked for a unit of level p_iLevel. Until the server has counted the order
+	///(objects_lvl_N + virtual_units_N grow) it counts as a used slot here, so the button is disabled at once and a
+	///second click can't take a slot that isn't there. Dropped after 3 s if the server doesn't count it.
+	export proc void AddPendingHire(int p_iLevel)
+		if (p_iLevel < 0 || p_iLevel > 4) then return; endif;
+		m_aiPendingHireLevel.AddEntry(p_iLevel);
+		m_aiPendingHireTicks.AddEntry(30);
+		LayoutLimitsChanged();
+	endproc;
+
+	proc int PendingHires(int p_iLevel)
+		var int iCount;
+		var int i, iC = m_aiPendingHireLevel.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (m_aiPendingHireLevel[i] == p_iLevel) then iCount++; endif;
+		endfor;
+		return iCount;
+	endproc;
+
+	///100 ms: pending hire orders end when the server counts them (or after 3 s); when the server's level counts change,
+	///the hire buttons are checked again (the client otherwise only checks them on AC / selection changes)
+	proc void CheckPendingHires()
+		var ^CPlayer pxPlayer = ^(CGameWrap.GetClient().GetPlayer());
+		if (pxPlayer == null) then return; endif;
+		var ^CAttribs pxAttr = pxPlayer^.GetAttribs();
+		if (pxAttr == null) then return; endif;
+		var bool bChanged;
+		var int iL, i;
+		if (m_aiLevelCountSeen.NumEntries() != 5) then
+			m_aiLevelCountSeen = 5;
+			for (iL = 0) cond (iL < 5) iter (iL++) do
+				m_aiLevelCountSeen[iL] = -1;
+			endfor;
+		endif;
+		for (iL = 0) cond (iL < 5) iter (iL++) do
+			var int iNow = pxAttr^.GetValueInt("objects_lvl_" + iL.ToString()) + pxAttr^.GetValueInt("virtual_units_" + iL.ToString());
+			var int iSeen = m_aiLevelCountSeen[iL];
+			m_aiLevelCountSeen[iL] = iNow;
+			if (iSeen < 0 || iNow == iSeen) then continue; endif;
+			bChanged = true;
+			var int iDone = iNow - iSeen;	// orders the server has counted for this level since the last tick
+			for (i = 0) cond (i < m_aiPendingHireLevel.NumEntries() && iDone > 0) iter (i++) do
+				if (m_aiPendingHireLevel[i] == iL) then
+					m_aiPendingHireLevel.DeleteEntry(i);
+					m_aiPendingHireTicks.DeleteEntry(i);
+					i--;
+					iDone--;
+				endif;
+			endfor;
+		endfor;
+		for (i = m_aiPendingHireTicks.NumEntries() - 1) cond (i >= 0) iter (i--) do
+			m_aiPendingHireTicks[i] -= 1;
+			if (m_aiPendingHireTicks[i] <= 0) then
+				m_aiPendingHireLevel.DeleteEntry(i);
+				m_aiPendingHireTicks.DeleteEntry(i);
+				bChanged = true;
+			endif;
+		endfor;
+		if (bChanged) then LayoutLimitsChanged(); endif;
 	endproc;
 
 	proc void UpdateLayoutBar()
@@ -949,6 +1050,12 @@ class CNewPyramid inherit CAlphaMaskedStaticCtrl
 			ms_bDump = false;
 		endif;
 		if (p_iTimerID == m_iTimer) then
+			m_iLayoutReserveTick++;
+			if (m_iLayoutReserveTick >= 5) then
+				m_iLayoutReserveTick = 0;
+				SyncLayoutReserve();
+			endif;
+			CheckPendingHires();
 			var CObjList xOL = CClientWrap.GetObjMgr().GetHoveredObjs();
 			var CObjList xAddRiders;
 			var int i, iC = xOL.NumEntries();
@@ -1552,7 +1659,7 @@ class CNewPyramid inherit CAlphaMaskedStaticCtrl
 				endif;
 			endif;
 //			var int iNumFree = m_pxTribeView^.NumFreeSlots(p_iLevel);
-			var int iNumFree = m_pxTribeView^.NumFreeSlots(p_iLevel) - NumPrePyCO(p_iLevel) + CountLayoutIcons(p_iLevel, p_sObjClass, false);
+			var int iNumFree = m_pxTribeView^.NumFreeSlots(p_iLevel) - NumPrePyCO(p_iLevel) + CountLayoutIcons(p_iLevel, p_sObjClass, false) - PendingHires(p_iLevel);
 			if (bCheckBonus) then
 				var int iCur = pxAttr^.GetValueInt("objects_lvl_" + p_iLevel.ToString()) + pxAttr^.GetValueInt("virtual_units_" + p_iLevel.ToString());
 				var array int aiMaxUnits;
@@ -1565,7 +1672,7 @@ class CNewPyramid inherit CAlphaMaskedStaticCtrl
 				for (i = 0) cond (i < iC) iter (i++) do
 					aiMaxUnits[i] += Math.Max(0, pxAttr^.GetValueInt("ac_bonus_" + p_iLevel.ToString()));
 				endfor;
-				return iCur + CountLayoutIcons(p_iLevel, p_sObjClass, true) < aiMaxUnits[p_iLevel];
+				return iCur + CountLayoutIcons(p_iLevel, p_sObjClass, true) + PendingHires(p_iLevel) < aiMaxUnits[p_iLevel];
 			else
 				return iNumFree > 0;
 			endif;
