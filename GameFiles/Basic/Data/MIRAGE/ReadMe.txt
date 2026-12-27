@@ -4,7 +4,10 @@ MIRAGE 2.6.8
 ------------------
 
 General:
+ - New feature added - army controller layout groups, allows you to define up to 10 groups, created units will initially occupy the specified slots in the army controller
  - The loading speed of the lobby and editor has been increased by 3 times thanks to script caching (but the first launch on PC will still take the same amount of time as before due to the cache creation)
+ - Added color legend for range markers to unit description when selected
+ - Discord integration now sends a message about the start and end of a multiplayer match to channel multiplayer_status (with a replay attached if available)
  - Various bugs in the load and save functions have been fixed, which should reduce the number of crashes when loading and saving
  - Fixed various bugs in the allied unit control mode
  - Fixed a crash when changing the game type in the lobby
@@ -90,6 +93,7 @@ Dustriders:
  - Reworked behavior of the ankylosaurus catapult velociraptor dino ammo, they became smarter
 
 Dragon Clan:
+ - Increasing paddy and bamboofarm capacity by 2 workers on age 6 now requires researching an upgrade at headquarters
  - Fixed a bug because of which the mortar tower's selection circle was missing
  - Harvester will play unique voicelines when attacking
  - Water turret's ghost from now on has turret
@@ -102,6 +106,7 @@ Dragon Clan:
  - The unit now turns towards the fireworks after placing them
 
 Norsemen:
+ - Increasing cornfield capacity by 2 workers on age 6 now requires researching an upgrade at headquarters
  - Fixed workers pannier incorrect position
  - Fixed spawn of addons while the epoch 6 was researched on still unbuilded fireplace
  - Druid will play unique voicelines when using abilities
