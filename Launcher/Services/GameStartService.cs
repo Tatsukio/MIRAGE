@@ -205,6 +205,16 @@ public sealed partial class GameStartService(
             return false;
         }
 
+        // 8. PWServer reads Server/AllowAlienCommands only from Settings.cfg, once when it starts; without the entry the
+        // option never reaches it, so the entry is created (off) if it is missing.
+        if (!m_config.EnsureAllowAlienCommands())
+        {
+            ShowConfigError();
+            return false;
+        }
+
+        // 9. The Discord status state of the last game (left over after a crash), before ParaWorldStatus starts.
+        m_tools.ClearDiscordState();
         if (options.EnableDiscordStatus)
         {
             m_tools.RestartDiscordStatus();

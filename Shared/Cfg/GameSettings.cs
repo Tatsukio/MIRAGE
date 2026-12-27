@@ -14,6 +14,12 @@ public static class GameSettings
 
     public const string AutoKillCache = "Root/Global/AutoKillCache";
 
+    /// <summary>
+    /// '1': players may command their allies' units (MIRAGE option). PWServer reads it once, when it starts (the server
+    /// object's constructor, PWServer 0x450991); a missing entry counts as '0'.
+    /// </summary>
+    public const string AllowAlienCommands = "Root/Server/AllowAlienCommands";
+
     /// <summary>Loads the file, sets one value and saves the file if the value changed.</summary>
     public static bool SetValue(string p_CfgFile, string p_Path, string p_Value)
     {
