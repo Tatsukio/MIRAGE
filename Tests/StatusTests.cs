@@ -200,6 +200,20 @@ internal static class StatusTests
         Assert.False(loading.OnState(match with { IsHost = false, Humans = 0 }), "loading: client id not known yet");
         Assert.True(loading.OnState(match), "sent once the players are there");
         Assert.False(loading.OnState(match with { Additional = "watching menu" }), "only once");
+
+        // A match state found when ParaWorldStatus starts can be left over from a crashed game: not reported.
+        MatchReporter restarted = new();
+        restarted.IgnoreRunningMatch();
+        Assert.False(restarted.OnState(match), "stale state at start-up");
+        restarted.StopIgnoring();
+        Assert.False(restarted.OnState(match with { Additional = "watching menu" }), "still that match");
+        Assert.False(restarted.OnState(GameState.Parse("GSRVersion=1,StateType=StateSmall,Details=In mainmenu,Mods=MIRAGE")!), "back in the menu");
+        Assert.True(restarted.OnState(match), "the next match is reported");
+
+        MatchReporter noFile = new();
+        noFile.IgnoreRunningMatch();
+        noFile.StopIgnoring();
+        Assert.True(noFile.OnState(match), "no state file at start-up: the first match is reported");
     }
 
     [Test]
@@ -216,7 +230,7 @@ internal static class StatusTests
         Assert.Equal("2026-12-18T20:00:00Z", embed.GetProperty("timestamp").GetString());
         var fields = embed.GetProperty("fields").EnumerateArray().ToDictionary(static p_F => p_F.GetProperty("name").GetString()!, static p_F => p_F.GetProperty("value").GetString()!);
         Assert.Equal("Domination", fields["Mode"]);
-        Assert.Equal("3 / 4 (2 humans, 1 AI)", fields["Players"]);
+        Assert.False(fields.ContainsKey("Players"), "no player count field (removed in pws_update2)");
         Assert.Equal("3\uFE0F\u20E3 Bob\\_\\* <:pw_tribe_hu:1044992562617929828>", fields["Team 1"], "HQ emoji, markdown escaped, tribe emoji");
         Assert.Equal("1\uFE0F\u20E3 @\u200Beveryone <:pw_tribe_dr:1044992469047189566><:pw_tribe_dc:1044992319427981463>\n\U0001F51F AI <:pw_tribe_seas:1044992470959783956> (AI)", fields["Team 2"]);
         Assert.Equal("BoosterPack1, MIRAGE", fields["Add-ons"]);
@@ -235,13 +249,13 @@ internal static class StatusTests
         MapCatalog maps = LoadMaps();
         var assets = DiscordAppAssets.Parse("[{\"id\":\"111\",\"type\":1,\"name\":\"mapsetting_savanna\"},{\"id\":\"222\",\"type\":1,\"name\":\"" + maps.GetImageKey(MapInfo.FromState(state)) + "\"},{\"bad\":1}]");
         Assert.Equal(2, assets.Count);
-        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/222.png", MatchMessage.GetMapImageUrl(assets, maps, state), "map picture");
-        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/111.png", MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula" }), "setting picture");
-        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/111.png", MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula", MapSetting = "Cave1" }), "cave1 shows savanna");
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/222.png?size=1024", MatchMessage.GetMapImageUrl(assets, maps, state), "map picture");
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/111.png?size=1024", MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula" }), "setting picture");
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/111.png?size=1024", MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula", MapSetting = "Cave1" }), "cave1 shows savanna");
         Assert.Null(MatchMessage.GetMapImageUrl(assets, maps, state with { MapFile = "unknown_map.ula", MapSetting = "moon" }), "no picture");
         string json = MatchMessage.BuildJson(state, maps, DateTime.UtcNow, "2.2.0", MatchMessage.GetMapImageUrl(assets, maps, state));
         using JsonDocument doc = JsonDocument.Parse(json);
-        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/222.png", doc.RootElement.GetProperty("embeds")[0].GetProperty("image").GetProperty("url").GetString());
+        Assert.Equal("https://cdn.discordapp.com/app-assets/723292670327390248/222.png?size=1024", doc.RootElement.GetProperty("embeds")[0].GetProperty("image").GetProperty("url").GetString());
 
         FakeHandler handler = new([HttpStatusCode.InternalServerError]);
         using HttpClient http = new(handler);

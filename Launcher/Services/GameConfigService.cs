@@ -44,6 +44,29 @@ public sealed class GameConfigService(GamePaths p_Paths, ILog p_Log)
 
     public bool SetAutoKillCache(bool p_AutoKill) => SetValue(GameSettings.AutoKillCache, p_AutoKill ? "1" : "0");
 
+    /// <summary>Adds Server/AllowAlienCommands = '0' if the entry is missing (an existing value is kept).</summary>
+    public bool EnsureAllowAlienCommands()
+    {
+        LastError = null;
+        try
+        {
+            var document = CfgDocument.Load(m_paths.SettingsCfg);
+            if (document.Get(GameSettings.AllowAlienCommands) is not null)
+            {
+                return true;
+            }
+            _ = document.Set(GameSettings.AllowAlienCommands, "0");
+            document.Save();
+            m_log.Info($"Settings.cfg: {GameSettings.AllowAlienCommands} = '0' added");
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CfgParseException or ArgumentException)
+        {
+            Fail($"Could not add {GameSettings.AllowAlienCommands} to {m_paths.SettingsCfg}: {ex.Message}");
+            return false;
+        }
+    }
+
     public bool CreateBackup() => Copy(m_paths.SettingsCfg, m_paths.SettingsCfgBackup);
 
     public bool RestoreBackup() => Copy(m_paths.SettingsCfgBackup, m_paths.SettingsCfg);

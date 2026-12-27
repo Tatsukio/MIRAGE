@@ -93,11 +93,11 @@ public partial class App : Application
         watcher.StateChanged += viewModel.OnStateChanged;
 
         Uri? webhook = matchWebhook ? MatchWebhookAddress.Get() : null;
+        MatchReporter reporter = new();
         if (webhook is not null)
         {
             m_http = WebhookSender.CreateClient();
             WebhookSender sender = new(m_http, webhook, log);
-            MatchReporter reporter = new();
             DiscordAppAssets assets = new(m_http, log);
             string version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "?";
             watcher.StateChanged += p_State =>
@@ -127,11 +127,17 @@ public partial class App : Application
         }
         try
         {
+            // The state file found now can be left over from a game that crashed: don't report that match again.
+            reporter.IgnoreRunningMatch();
             watcher.Start();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             log.Error($"Can't watch {paths.DiscordStateDir}: {ex.Message}");
+        }
+        finally
+        {
+            reporter.StopIgnoring();
         }
 
         Views.MainWindow window = new() { DataContext = viewModel };
