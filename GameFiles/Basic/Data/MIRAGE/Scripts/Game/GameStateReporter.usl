@@ -1,5 +1,7 @@
 // USL Class file for the Discord rich presence state integration for MIRAGE - Game and SDK
 // Version 1 - 2022-12-30, 2026-12-18: Host / Humans / Players for the match webhook (still GSRVersion 1)
+// 2026-12-26: Version / GameName, and at the end of a match Duration / Stats / Replay (still GSRVersion 1)
+// 2026-12-26: MatchId (new for every loaded match) and Final=1 when the match is decided (still GSRVersion 1)
 //
 // Usage:
 // CGameStateReporter.SetState("editor");
@@ -8,6 +10,18 @@ class CGameStateReporter
 
 	const string	m_ksFileState = "state_mirage.txt";
 	const string	m_ksGSRVersion = "1";
+	// the host's replay of the match that just ended, saved in the replay folder (ParaWorldStatus attaches it to the
+	// match message; a path in the DiscordState folder is not written by CEvt_SaveReplay)
+	export const string	REPLAY_FILE = "MIRAGE_match_replay.rpl";
+
+	// DiscordState folder in the user settings (created if missing)
+	export static proc string GetFolder()
+		var string sDiscordFolder = CSettings.GetUserSettingsDir() + "DiscordState/";
+		if (!Filesystem.MkDir(sDiscordFolder)) then
+			KLog.LogError("CGameStateReporter", "Could not mkdir" + sDiscordFolder);
+		endif;
+		return sDiscordFolder;
+	endproc;
 
 	export static proc void SetState(string p_sDetails)
 		var array string asLines;
@@ -35,6 +49,28 @@ class CGameStateReporter
 		asLines.AddEntry("Server=" + p_sServer);
 		asLines.AddEntry("NumPlayers=" + p_iNumPlayers.ToString());
 		asLines.AddEntry("MaxPlayers=" + p_iMaxPlayers.ToString());
+		if (!p_xMatch.m_sVersion.IsEmpty()) then
+			asLines.AddEntry("Version=" + p_xMatch.m_sVersion);
+		endif;
+		if (!p_xMatch.m_sGameName.IsEmpty()) then
+			asLines.AddEntry("GameName=" + p_xMatch.m_sGameName);
+		endif;
+		if (p_xMatch.m_bResult) then
+			asLines.AddEntry("Duration=" + p_xMatch.m_iDuration.ToString());
+			asLines.AddEntry("Stats=" + p_xMatch.m_sStats);
+			if (!p_xMatch.m_sReplay.IsEmpty()) then
+				asLines.AddEntry("Replay=" + p_xMatch.m_sReplay);
+				if (!p_xMatch.m_sReplayName.IsEmpty()) then
+					asLines.AddEntry("ReplayName=" + p_xMatch.m_sReplayName);
+				endif;
+			endif;
+		endif;
+		if (!p_xMatch.m_sMatchId.IsEmpty()) then
+			asLines.AddEntry("MatchId=" + p_xMatch.m_sMatchId);
+		endif;
+		if (p_xMatch.m_bResult && p_xMatch.m_bFinal) then
+			asLines.AddEntry("Final=1");
+		endif;
 		if (p_xMatch.m_bHost) then
 			asLines.AddEntry("Host=1");
 		else
@@ -53,10 +89,7 @@ class CGameStateReporter
 
 	static proc void WriteFile(array string p_asLines)
 		// ensure the folder exists
-		var string sDiscordFolder = CSettings.GetUserSettingsDir() + "DiscordState/";
-		if (!Filesystem.MkDir(sDiscordFolder)) then
-			KLog.LogError("CGameStateReporter", "Could not mkdir" + sDiscordFolder);
-		endif;
+		var string sDiscordFolder = GetFolder();
 
 		var string sFileState = sDiscordFolder + m_ksFileState;
 
@@ -88,15 +121,46 @@ class CGameStateReporter
 
 endclass;
 
-// One player: Name|Tribe|Team|AI (AI = 1 for a computer player); players separated by ';'.
+// One player: Name|Tribe|Team|AI|HQ|Color (AI = 1 for a computer player, Color = player colour id); players separated by ';'.
+// Result (end screen of the host, or the announced winner): Duration in seconds (-1: unknown),
+// Stats = Name|Winner|Kills|Lost|Razed|Resources;... (-1 values: no statistics)
 class CGameStateMatchInfo
 
 	export var bool		m_bHost;
 	export var int		m_iHumans;
 	export var string	m_sPlayers;
+	export var string	m_sVersion;
+	export var string	m_sGameName;
+	export var bool		m_bResult;
+	export var int		m_iDuration;
+	export var string	m_sStats;
+	export var string	m_sReplay;
+	export var string	m_sMatchId;
+	export var string	m_sReplayName;	// name for the attached replay, as the end screen's "Save replay" suggests it
+	export var bool		m_bFinal;
+
+	export proc void SetInfo(string p_sVersion, string p_sGameName)
+		m_sVersion = Clean(p_sVersion);
+		m_sGameName = Clean(p_sGameName);
+	endproc;
+
+	export proc void AddResult(string p_sName, bool p_bWinner, int p_iKills, int p_iLost, int p_iRazed, int p_iResources)
+		m_bResult = true;
+		if (!m_sStats.IsEmpty()) then
+			m_sStats += ";";
+		endif;
+		var string sWinner = "0";
+		if (p_bWinner) then sWinner = "1"; endif;
+		m_sStats += Clean(p_sName) + "|" + sWinner + "|" + p_iKills.ToString() + "|" + p_iLost.ToString() + "|" + p_iRazed.ToString() + "|" + p_iResources.ToString();
+	endproc;
 
 	// p_iHQ: start position 1..n when the players chose their headquarters, else 0
 	export proc void AddPlayer(string p_sName, string p_sTribe, int p_iTeam, bool p_bAI, int p_iHQ)
+		AddPlayer(p_sName, p_sTribe, p_iTeam, p_bAI, p_iHQ, -1);
+	endproc;
+
+	// p_iColor: player colour id of the slot (-1: not written)
+	export proc void AddPlayer(string p_sName, string p_sTribe, int p_iTeam, bool p_bAI, int p_iHQ, int p_iColor)
 		if (!m_sPlayers.IsEmpty()) then
 			m_sPlayers += ";";
 		endif;
@@ -107,6 +171,9 @@ class CGameStateMatchInfo
 			m_iHumans++;
 		endif;
 		m_sPlayers += Clean(p_sName) + "|" + Clean(p_sTribe) + "|" + p_iTeam.ToString() + "|" + sAI + "|" + p_iHQ.ToString();
+		if (p_iColor >= 0) then
+			m_sPlayers += "|" + p_iColor.ToString();
+		endif;
 	endproc;
 
 	// The separators of the state line and of this list may not appear in a value.

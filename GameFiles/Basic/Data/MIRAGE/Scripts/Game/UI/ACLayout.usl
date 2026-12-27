@@ -1,0 +1,388 @@
+// ACLayoutGroups: 10 layouts of the army controller (AC) per tribe, saved in the player profile.
+// A layout is a list of LayoutIcons (slot -> unit class). Units are added only by the player: select them and right
+// click a layout button (their current slots are saved for their class). While a layout is selected:
+// - the slot of a unit that dies shows the layout's green LayoutIcon (only if the layout has an entry for that slot),
+// - a new unit (already the card with the build progress) fills the first LayoutIcon of its class and level, other
+//   classes can't use LayoutIcons,
+// - LayoutIcons count as occupied space (hiring other classes stops when the level is full),
+// - LayoutIcons can be moved (also to another level, free) and removed with a right click,
+// - sorting leaves LayoutIcons and the units on them where they are.
+// The AC part is in CNewPyramid / CPyramidCard (layout icon cards), the buttons are CACLayoutBar below the CGroupBar.
+
+class CACLayoutMgr
+
+	export const int	NUM_GROUPS = 10;
+
+	class CLayout
+		export var array int	m_aiSlot;
+		export var array string	m_asClass;	// object class name
+		export var array string	m_asIcon;	// card picture (help item key without '_')
+	endclass;
+
+	static var ^CACLayoutMgr	ms_pxInst;
+	var array CLayout			m_axLayouts;
+	var string					m_sTribe;
+	var int						m_iActive;
+
+	export static proc ref CACLayoutMgr Get()
+		if (ms_pxInst == null) then
+			ms_pxInst = new CACLayoutMgr;
+		endif;
+		return ms_pxInst^;
+	endproc;
+
+	export constructor()
+		m_iActive = -1;
+		var int i;
+		for (i = 0) cond (i < NUM_GROUPS) iter (i++) do
+			var CLayout xLayout;
+			m_axLayouts.AddEntry(xLayout);
+		endfor;
+	endconstructor;
+
+	// a new game (new in-game screen): layouts are loaded again by SetTribe, nothing is selected
+	export proc void NewGame()
+		m_sTribe.Empty();
+		m_iActive = -1;
+	endproc;
+
+	// loads the layouts of p_sTribe (once per game and tribe; nothing is selected afterwards)
+	export proc void SetTribe(string p_sTribe)
+		if (p_sTribe.IsEmpty() || p_sTribe == m_sTribe) then return; endif;
+		m_sTribe = p_sTribe;
+		m_iActive = -1;
+		var int i;
+		for (i = 0) cond (i < NUM_GROUPS) iter (i++) do
+			Load(i);
+		endfor;
+	endproc;
+
+	export proc string GetTribe()
+		return m_sTribe;
+	endproc;
+
+	proc string Key(int p_iGroup)
+		return "ACLayout/" + m_sTribe + "/Group" + p_iGroup.ToString();
+	endproc;
+
+	// profile value: "slot,class,icon;slot,class,icon;..."
+	proc void Load(int p_iGroup)
+		m_axLayouts[p_iGroup].m_aiSlot = 0;
+		m_axLayouts[p_iGroup].m_asClass = 0;
+		m_axLayouts[p_iGroup].m_asIcon = 0;
+		var string sData = CClientWrap.GetUserProfileValue(Key(p_iGroup), "");
+		var array string asEntries;
+		sData.Split(asEntries, ";", true);
+		var int i, iC = asEntries.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var array string asParts;
+			asEntries[i].Split(asParts, ",", false);
+			if (asParts.NumEntries() != 3 || asParts[1].IsEmpty()) then continue; endif;
+			var int iSlot = asParts[0].ToInt();
+			if (iSlot < 0 || Find(p_iGroup, iSlot) != -1) then continue; endif;
+			m_axLayouts[p_iGroup].m_aiSlot.AddEntry(iSlot);
+			m_axLayouts[p_iGroup].m_asClass.AddEntry(asParts[1]);
+			m_axLayouts[p_iGroup].m_asIcon.AddEntry(asParts[2]);
+		endfor;
+	endproc;
+
+	proc void Save(int p_iGroup)
+		if (m_sTribe.IsEmpty() || p_iGroup < 0 || p_iGroup >= NUM_GROUPS) then return; endif;
+		var string sData;
+		var int i, iC = m_axLayouts[p_iGroup].m_aiSlot.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (!sData.IsEmpty()) then sData += ";"; endif;
+			sData += m_axLayouts[p_iGroup].m_aiSlot[i].ToString() + "," + m_axLayouts[p_iGroup].m_asClass[i] + "," + m_axLayouts[p_iGroup].m_asIcon[i];
+		endfor;
+		CClientWrap.SetUserProfileValue(Key(p_iGroup), sData);
+	endproc;
+
+	proc int Find(int p_iGroup, int p_iSlot)
+		if (p_iGroup < 0 || p_iGroup >= NUM_GROUPS) then return -1; endif;
+		return m_axLayouts[p_iGroup].m_aiSlot.FindEntry(p_iSlot);
+	endproc;
+
+	// selected layout, -1: none
+	export proc int GetActive()
+		return m_iActive;
+	endproc;
+
+	export proc void SetActive(int p_iGroup)
+		if (p_iGroup < 0 || p_iGroup >= NUM_GROUPS || m_sTribe.IsEmpty()) then
+			m_iActive = -1;
+		else
+			m_iActive = p_iGroup;
+		endif;
+	endproc;
+
+	export proc bool IsEmpty(int p_iGroup)
+		if (p_iGroup < 0 || p_iGroup >= NUM_GROUPS) then return true; endif;
+		return m_axLayouts[p_iGroup].m_aiSlot.NumEntries() == 0;
+	endproc;
+
+	// deletes all LayoutIcons of a layout
+	export proc void Clear(int p_iGroup)
+		if (p_iGroup < 0 || p_iGroup >= NUM_GROUPS) then return; endif;
+		m_axLayouts[p_iGroup].m_aiSlot = 0;
+		m_axLayouts[p_iGroup].m_asClass = 0;
+		m_axLayouts[p_iGroup].m_asIcon = 0;
+		Save(p_iGroup);
+	endproc;
+
+	// the entries of the selected layout
+	export proc int NumEntries()
+		if (m_iActive < 0) then return 0; endif;
+		return m_axLayouts[m_iActive].m_aiSlot.NumEntries();
+	endproc;
+
+	export proc int GetEntrySlot(int p_iIdx)
+		return m_axLayouts[m_iActive].m_aiSlot[p_iIdx];
+	endproc;
+
+	export proc string GetEntryClass(int p_iIdx)
+		return m_axLayouts[m_iActive].m_asClass[p_iIdx];
+	endproc;
+
+	export proc string GetEntryIcon(int p_iIdx)
+		return m_axLayouts[m_iActive].m_asIcon[p_iIdx];
+	endproc;
+
+	export proc bool HasEntry(int p_iSlot)
+		return Find(m_iActive, p_iSlot) != -1;
+	endproc;
+
+	export proc bool GetEntry(int p_iSlot, ref string po_rsClass, ref string po_rsIcon)
+		var int iIdx = Find(m_iActive, p_iSlot);
+		if (iIdx == -1) then return false; endif;
+		po_rsClass = m_axLayouts[m_iActive].m_asClass[iIdx];
+		po_rsIcon = m_axLayouts[m_iActive].m_asIcon[iIdx];
+		return true;
+	endproc;
+
+	export proc void SetEntry(int p_iSlot, string p_sClass, string p_sIcon)
+		if (m_iActive < 0 || p_iSlot < 0 || p_sClass.IsEmpty()) then return; endif;
+		SetEntryNoSave(p_iSlot, p_sClass, p_sIcon);
+		Save(m_iActive);
+	endproc;
+
+	proc void SetEntryNoSave(int p_iSlot, string p_sClass, string p_sIcon)
+		SetGroupEntryNoSave(m_iActive, p_iSlot, p_sClass, p_sIcon);
+	endproc;
+
+	// adds / replaces the entry of p_iSlot in layout p_iGroup (also if it is not the selected one); SaveGroup afterwards
+	export proc void SetGroupEntryNoSave(int p_iGroup, int p_iSlot, string p_sClass, string p_sIcon)
+		if (p_iGroup < 0 || p_iGroup >= NUM_GROUPS || p_iSlot < 0 || p_sClass.IsEmpty()) then return; endif;
+		var string sClass = p_sClass, sIcon = p_sIcon;
+		sClass.Replace(",", ""); sClass.Replace(";", "");
+		sIcon.Replace(",", ""); sIcon.Replace(";", "");
+		var int iIdx = Find(p_iGroup, p_iSlot);
+		if (iIdx == -1) then
+			m_axLayouts[p_iGroup].m_aiSlot.AddEntry(p_iSlot);
+			m_axLayouts[p_iGroup].m_asClass.AddEntry(sClass);
+			m_axLayouts[p_iGroup].m_asIcon.AddEntry(sIcon);
+		else
+			m_axLayouts[p_iGroup].m_asClass[iIdx] = sClass;
+			m_axLayouts[p_iGroup].m_asIcon[iIdx] = sIcon;
+		endif;
+	endproc;
+
+	export proc void SaveGroup(int p_iGroup)
+		Save(p_iGroup);
+	endproc;
+
+	// true if the selected layout has an entry of class p_sClass in p_iSlot
+	export proc bool IsEntryOf(int p_iSlot, string p_sClass)
+		var string sClass, sIcon;
+		if (p_sClass.IsEmpty() || !GetEntry(p_iSlot, sClass, sIcon)) then return false; endif;
+		return sClass == p_sClass;
+	endproc;
+
+	export proc void RemoveEntry(int p_iSlot)
+		if (RemoveEntryNoSave(p_iSlot)) then
+			Save(m_iActive);
+		endif;
+	endproc;
+
+	proc bool RemoveEntryNoSave(int p_iSlot)
+		var int iIdx = Find(m_iActive, p_iSlot);
+		if (iIdx == -1) then return false; endif;
+		m_axLayouts[m_iActive].m_aiSlot.DeleteEntry(iIdx);
+		m_axLayouts[m_iActive].m_asClass.DeleteEntry(iIdx);
+		m_axLayouts[m_iActive].m_asIcon.DeleteEntry(iIdx);
+		return true;
+	endproc;
+
+	// the LayoutIcon of p_iFrom was moved to p_iTo
+	export proc void MoveEntry(int p_iFrom, int p_iTo)
+		var string sClass, sIcon;
+		if (!GetEntry(p_iFrom, sClass, sIcon)) then return; endif;
+		RemoveEntryNoSave(p_iFrom);
+		SetEntryNoSave(p_iTo, sClass, sIcon);
+		Save(m_iActive);
+	endproc;
+
+	export proc void SwapEntries(int p_iA, int p_iB)
+		var string sClassA, sIconA, sClassB, sIconB;
+		var bool bA = GetEntry(p_iA, sClassA, sIconA);
+		var bool bB = GetEntry(p_iB, sClassB, sIconB);
+		if (!bA && !bB) then return; endif;
+		RemoveEntryNoSave(p_iA);
+		RemoveEntryNoSave(p_iB);
+		if (bA) then SetEntryNoSave(p_iB, sClassA, sIconA); endif;
+		if (bB) then SetEntryNoSave(p_iA, sClassB, sIconB); endif;
+		Save(m_iActive);
+	endproc;
+
+	export static proc bool LongToolTips()
+		var CConfig xConf;
+		return xConf.GetB("Game/GUIOptions/Help/LongTooltips", true);
+	endproc;
+
+endclass;
+
+
+// one ACLayoutGroup button: left click selects / deselects the layout; right click with selected units adds them to
+// the layout (and selects it), right click without a selection deletes its LayoutIcons
+class CACLayoutButton inherit CButton
+
+	var int				m_iBTN_WIDTH;
+	var int				m_iBTN_HEIGHT;
+	var int				m_iGroupIdx;
+	var ^CStaticCtrl	m_pxText;
+
+	export constructor(int p_iGroupIdx)
+		m_iBTN_WIDTH = 20 * CGameInst.ms_iUIScaleFactor;
+		m_iBTN_HEIGHT = 26 * CGameInst.ms_iUIScaleFactor;
+		m_iGroupIdx = p_iGroupIdx;
+		m_xOnClick = OnLeftClick;
+		m_xOnRightClick = OnRightClick;
+		m_xOnMouseEnter = OnEnter;
+		SetSize(m_iBTN_WIDTH, m_iBTN_HEIGHT);
+		SetFrame(false);
+		m_pxText = new CStaticCtrl();
+		m_pxText^.SetSize(m_iBTN_WIDTH, m_iBTN_HEIGHT);
+		m_pxText^.EnableMsgHitTest(false);
+		m_pxText^.SetTextColor( {{120, 255, 120, 255}} );
+		AddChild(m_pxText);
+		UpdateState();
+	endconstructor;
+
+	export destructor()
+		m_pxText^.Destroy();
+	enddestructor;
+
+	export proc void UpdateState()
+		var string sImgPath = CClientWrap.GetUrsRelPath() + "/data/base/ui/hud/";
+		if (CACLayoutMgr.Get().GetActive() == m_iGroupIdx) then
+			SetBitmap(sImgPath + "groupbutton_down.tga", sImgPath + "groupbutton_down.tga", sImgPath + "groupbutton_down.tga", sImgPath + "groupbutton.tga");
+		else
+			SetBitmap(sImgPath + "groupbutton.tga", sImgPath + "groupbutton_down.tga", sImgPath + "groupbutton_hover.tga", sImgPath + "groupbutton.tga");
+		endif;
+		// like the unit groups: the number only when the layout has LayoutIcons; always green
+		if (CACLayoutMgr.Get().IsEmpty(m_iGroupIdx)) then
+			m_pxText^.SetText("");
+		else
+			m_pxText^.SetText(m_iGroupIdx.ToString());
+		endif;
+	endproc;
+
+	proc ^CNewPyramid GetPyramid()
+		var ^CInGameScreen pxIGS = CUIStateMgr.Get().GetInGameScreen();
+		if (pxIGS == null) then return null; endif;
+		return pxIGS^.GetPyramid();
+	endproc;
+
+	proc bool OnLeftClick()
+		if (!CGameWrap.GetClient().HasValidPlayerSlot()) then return true; endif;
+		var ^CACLayoutMgr pxMgr = ^(CACLayoutMgr.Get());
+		if (pxMgr^.GetActive() == m_iGroupIdx) then
+			pxMgr^.SetActive(-1);
+		else
+			pxMgr^.SetActive(m_iGroupIdx);
+		endif;
+		var ^CNewPyramid pxPyramid = GetPyramid();
+		if (pxPyramid != null) then pxPyramid^.ApplyLayout(); endif;
+		var ^CACLayoutBar pxBar = cast<CACLayoutBar>(GetParentWindow());
+		if (pxBar != null) then pxBar^.UpdateButtons(); endif;
+		return true;
+	endproc;
+
+	proc bool OnRightClick()
+		if (!CGameWrap.GetClient().HasValidPlayerSlot()) then return true; endif;
+		var ^CACLayoutMgr pxMgr = ^(CACLayoutMgr.Get());
+		var ^CObjSelection pxSel = ^(CClientWrap.GetSelection());
+		if (pxSel^.NumEntries() > 0) then
+			// the selected own units (their AC slots) become part of this layout, which is selected
+			var ^CNewPyramid pxPyr = GetPyramid();
+			if (pxPyr != null && pxPyr^.AddSelectionToLayout(m_iGroupIdx, pxSel) > 0) then
+				pxMgr^.SetActive(m_iGroupIdx);
+				pxPyr^.ApplyLayout();
+				var ^CACLayoutBar pxLayoutBar = cast<CACLayoutBar>(GetParentWindow());
+				if (pxLayoutBar != null) then pxLayoutBar^.UpdateButtons(); endif;
+			endif;
+			return true;
+		endif;
+		pxMgr^.Clear(m_iGroupIdx);
+		if (pxMgr^.GetActive() == m_iGroupIdx) then
+			var ^CNewPyramid pxPyramid = GetPyramid();
+			if (pxPyramid != null) then pxPyramid^.ApplyLayout(); endif;
+		endif;
+		UpdateState();
+		return true;
+	endproc;
+
+	proc bool OnEnter()
+		if (CACLayoutMgr.LongToolTips()) then
+			SetToolTipText(CLocalizer.Get().Translate("_MIRAGE_UI_ACLayoutButton_TT_Title") + " " + m_iGroupIdx.ToString(), CLocalizer.Get().Translate("_MIRAGE_UI_ACLayoutButton_TT"));
+		else
+			SetToolTipText(CLocalizer.Get().Translate("_MIRAGE_UI_ACLayoutButton_TT_Title") + " " + m_iGroupIdx.ToString(), "");
+		endif;
+		return true;
+	endproc;
+
+endclass;
+
+
+// the 10 ACLayoutGroup buttons, below the unit groups (CGroupBar)
+class CACLayoutBar inherit CWindow
+
+	var int							m_iBTN_WIDTH;
+	var int							m_iBTN_HEIGHT;
+	var array ^CACLayoutButton		m_apxButtons;
+
+	export constructor()
+		m_iBTN_WIDTH = 20 * CGameInst.ms_iUIScaleFactor;
+		m_iBTN_HEIGHT = 26 * CGameInst.ms_iUIScaleFactor;
+		SetPos(11 * CGameInst.ms_iUIScaleFactor, m_iBTN_HEIGHT + 2 * CGameInst.ms_iUIScaleFactor);	// 2 pixels below the group bar
+		SetSize(m_iBTN_WIDTH * 10, m_iBTN_HEIGHT);
+		CACLayoutMgr.Get().NewGame();	// the manager is static: reload the profile, no layout selected at game start
+		var int i;
+		for (i = 0) cond (i < CACLayoutMgr.NUM_GROUPS) iter (++i) do
+			var ^CACLayoutButton pxButton = new CACLayoutButton(i);
+			m_apxButtons.AddEntry(pxButton);
+			AddChild(pxButton);
+			// 1..9, then 0 (like the group bar)
+			if (i != 0) then
+				pxButton^.SetPos(m_iBTN_WIDTH * (i - 1), 0);
+			else
+				pxButton^.SetPos(m_iBTN_WIDTH * 9, 0);
+			endif;
+		endfor;
+		SetVisible(true);	// the buttons do nothing without a player slot (spectators, replays)
+	endconstructor;
+
+	export destructor()
+		var int i, iC = m_apxButtons.NumEntries();
+		for (i = 0) cond (i < iC) iter (++i) do
+			m_apxButtons[i]^.Destroy();
+		endfor;
+	enddestructor;
+
+	export proc void UpdateButtons()
+		var int i, iC = m_apxButtons.NumEntries();
+		for (i = 0) cond (i < iC) iter (++i) do
+			m_apxButtons[i]^.UpdateState();
+		endfor;
+	endproc;
+
+endclass;

@@ -11,6 +11,8 @@
 - The launcher starts `--watch` together with the game; `--watch` opens the window once `PWClient.exe` runs.
 - One instance per mode (named mutex); a second start in the same mode does nothing.
 - A process that can't be ended (already gone, no access) is logged and skipped; it doesn't crash PWKiller.
+- ParaWorldStatus is ended last (2.1.0): after the game's processes, PWKiller asks it to finish (`DiscordStatusFinish`,
+  so it sends the "match ended" message of a running match) and waits up to 10 s for it to exit before ending it.
 - Log: `%APPDATA%\SpieleEntwicklungsKombinat\Paraworld\MIRAGE_PWKiller.log`.
 - Texts: `PWKillerTitleText` / `PWKillerButtonText` from `Tools/MIRAGE Launcher/Locale.json` in the game language;
   English if the file is missing.

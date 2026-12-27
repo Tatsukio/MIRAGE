@@ -39,6 +39,8 @@ class CPyramidCard inherit CProgressCard
 	var bool		m_bPreSpirit; // Henry: for dead units
 	var string		m_sSuccessor; // Henry: for dead units
 	var bool		m_bVertical;
+	var bool		m_bLayoutIcon;	// ACLayoutGroup: LayoutIcon (no unit; green; class m_sObjClass)
+	var string		m_sObjClass;	// class name of the unit (for ACLayoutGroups)
 
 	///constructor
 	export constructor(CClntHndl p_xHndl)
@@ -100,6 +102,36 @@ class CPyramidCard inherit CProgressCard
 		m_iHPBarState = -1;
 		m_sTask.Empty();
 	endconstructor;
+
+	///constructor of a LayoutIcon of an ACLayoutGroup: p_sIcon = card picture, p_sObjClass = unit class
+	export constructor(string p_sIcon, string p_sObjClass, bool p_bLayoutIcon)
+		SetClass(p_sIcon);
+		m_sObjClass = p_sObjClass;
+		m_bLayoutIcon = true;
+		m_iFixedLevel = -1;
+		m_iHPBarState = -1;
+		m_iLastHPSlice = 100;
+		m_bVertical = true;
+		m_sTask.Empty();
+		var string sTTTitle;
+		CClientWrap.GetUIMgr().GetToopTipText("_" + m_sClass, sTTTitle);
+		if (sTTTitle.IsEmpty()) then sTTTitle = m_sObjClass; endif;
+		SetToolTipText(sTTTitle, CLocalizer.Get().Translate("_MIRAGE_UI_ACLayoutIcon_TT"));
+		SetDraggable(true);
+	endconstructor;
+
+	export proc bool IsLayoutIcon()
+		return m_bLayoutIcon;
+	endproc;
+
+	export proc void SetObjClass(string p_sObjClass)
+		m_sObjClass = p_sObjClass;
+	endproc;
+
+	// class name of the unit (LayoutIcon: of the units that may fill it)
+	export proc string GetObjClass()
+		return m_sObjClass;
+	endproc;
 
 	export proc void SetDraggable(bool p_bDraggable)
 		//spectator / ingame only, campaign pointbuy hasn't a valid playerslot
@@ -199,18 +231,19 @@ class CPyramidCard inherit CProgressCard
 	endproc;
 
 	export proc bool UpdateUnitCount()
+		if (m_bLayoutIcon) then return true; endif;
 		if (m_pxPyramid^.IsPointBuyMode()) then return true; endif;
 		if (!m_bAdditional) then
 			if (Random.GetInt() % 10 != 0) then return true; endif;
 		endif;
 		if (!m_xOwner.IsValid()) then
-			m_pxPyramid^.KillCard(this);
+			m_pxPyramid^.KillLostCard(this);	// ACLayoutGroup: the slot may show its LayoutIcon again
 			return false;
 		endif;
 		var ^CAttribs pxAttr = m_xOwner.GetObj()^.GetAttribs();
 		if (pxAttr == null) then return true; endif;
 		if (!pxAttr^.GetValueBool("unit_count")) then
-			m_pxPyramid^.KillCard(this);
+			m_pxPyramid^.KillLostCard(this);
 			return false;
 		endif;
 		return true;
@@ -329,6 +362,10 @@ class CPyramidCard inherit CProgressCard
 	export proc void UpdateBitmaps();
 		m_bBitmapChanged = false;
 		if (m_bAdditional) then return; endif;
+		if (m_bLayoutIcon) then
+			UpdateLayoutBitmap();
+			return;
+		endif;
 		if ((GetLevel() >= 0) && (GetLevel() <= 4)) then
 			m_bWasHovered = m_bHovered;
 			var string sPath = GetLevel().ToString() + ", layer card_background";
@@ -462,6 +499,29 @@ class CPyramidCard inherit CProgressCard
 		endif;
 	endproc;
 
+	// LayoutIcon: the unit picture, green and a bit transparent
+	proc void UpdateLayoutBitmap()
+		if (GetLevel() < 0 || GetLevel() > 4) then return; endif;
+		m_bWasHovered = m_bHovered;
+		var string sPath = GetLevel().ToString() + ", layer card_background";
+		if (!m_sClass.IsEmpty() && CGameInst.GetBitmapMgr().BlendSourceExists(m_sClass)) then
+			sPath += ",layer " + m_sClass;
+		endif;
+		if (m_bHovered) then
+			sPath += ",layer card_frame_hover";
+		else
+			sPath += ",layer card_frame";
+		endif;
+		sPath += ", saturate 0, add -60 +50 -60 0, multiply 1.0 1.0 1.0 0.7";
+		if (sPath != m_sOldBitmappath) then
+			var ^CCardBitmap pxBmp = CGameInst.GetBitmapMgr().GetBlendBitmap(sPath);
+			m_sOldBitmappath = sPath;
+			if (pxBmp != null) then
+				SetBitmap(pxBmp^.GetBitmap());
+			endif;
+		endif;
+	endproc;
+
 	export proc bool UpdateLevel()
 		var ^CObj pxObj = m_xOwner.GetObj();
 		if (pxObj != null) then
@@ -489,7 +549,7 @@ class CPyramidCard inherit CProgressCard
 						pxCmd^.OnChangeValues(CInvoke.PYRAMIDCHG);
 						pxCmd^.PyraTimer();
 					endif;
-					m_pxPyramid^.KillCard(this);
+					m_pxPyramid^.KillLostCard(this);	// ACLayoutGroup: the slot may show its LayoutIcon again
 					return false;
 				endif;
 				SetCaste(pxAttribs^.GetValue("caste"));
@@ -550,7 +610,7 @@ class CPyramidCard inherit CProgressCard
 			if (CSubscriptionMgr.EvtGetData_ObjChange(p_rxEvt, xObjHandle, dwTypes, dwAttribGroups)) then
 				if ((dwTypes & CSubscriptionMgr.CT_LostPlayerUnit) != 0d) then
 					if (xObjHandle == m_xOwner) then
-						m_pxPyramid^.KillCard(this);
+						m_pxPyramid^.KillLostCard(this);	// ACLayoutGroup: may leave a LayoutIcon
 						var ^CCommandBar pxCmd;
 						var ^CInGameScreen pxIngameScreen = CUIStateMgr.Get().GetInGameScreen();
 						if (pxIngameScreen != null) then
@@ -733,6 +793,13 @@ class CPyramidCard inherit CProgressCard
 
 		///called when user right clicks
 	export proc bool OnRightClick(bitset p_dwKeyModifier)
+		// ACLayoutGroup: right click removes the LayoutIcon from the AC and from the layout
+		if (m_bLayoutIcon) then
+			if (!m_pxPyramid^.IsPointBuyMode()) then
+				m_pxPyramid^.RemoveLayoutIcon(this);
+			endif;
+			return true;
+		endif;
 		if (m_bPreSpirit) then
 			if (m_xOwner.GetObj() != null) then
 				CEvt_GamePlayCommand.Send(m_xOwner, "remove_pre_pyco", "");
@@ -781,7 +848,7 @@ class CPyramidCard inherit CProgressCard
 				var bool bDone;
 				if (bShift) then
 					for (i = 4) cond (i > GetLevel()) iter (i--) do
-						if (m_pxPyramid^.HasFreeSlots(i) && CNewPyramid.HasEnoughScalpsForLevel(i)) then
+						if (m_pxPyramid^.HasFreeSlots(i, m_sObjClass) && CNewPyramid.HasEnoughScalpsForLevel(i)) then
 							var int iOldLevel = GetLevel();
 							SetLevel(Math.Clamp(i.ToReal(), 0.0, 4.0).ToInt());
 							if (iOldLevel != GetLevel()) then
@@ -795,7 +862,7 @@ class CPyramidCard inherit CProgressCard
 					endfor;
 				else
 					for (i = GetLevel()) cond (i < 4) iter (i++) do
-						if (m_pxPyramid^.HasFreeSlots(i + 1) && CNewPyramid.HasEnoughScalpsForLevel(i + 1)) then
+						if (m_pxPyramid^.HasFreeSlots(i + 1, m_sObjClass) && CNewPyramid.HasEnoughScalpsForLevel(i + 1)) then
 							var int iOldLevel = GetLevel();
 							SetLevel(Math.Clamp(i.ToReal() + 1.0, 0.0, 4.0).ToInt());
 							if (iOldLevel != GetLevel()) then
@@ -911,6 +978,10 @@ class CPyramidCard inherit CProgressCard
 
 	///called when mouse enters the card
 	export proc bool OnMouseEnter(bitset p_dwKeyModifier)
+		if (m_bLayoutIcon) then
+			SetHovered(true);
+			return true;
+		endif;
 		CClientWrap.GetObjMgr().IncludeHoveredObj(GetObjToSelect());
 		if (m_pxPyramid^.IsPointBuyMode()) then
 			SetHovered(true);
@@ -921,6 +992,10 @@ class CPyramidCard inherit CProgressCard
 
 	///called when mouse leaves the card
 	export proc bool OnMouseLeave(bitset p_dwKeyModifier)
+		if (m_bLayoutIcon) then
+			SetHovered(false);
+			return true;
+		endif;
 		CClientWrap.GetObjMgr().ExcludeHoveredObj(GetObjToSelect());
 		if (m_pxPyramid^.IsPointBuyMode()) then
 			SetHovered(false);
@@ -954,6 +1029,7 @@ class CPyramidCard inherit CProgressCard
 		pxCard^.GetSlotID();
 		if (iNewSlotID < 0) then return false; endif;
 		if (iOldLevel == iNewLevel) then return true; endif;
+		if (pxCard^.IsLayoutIcon() || m_bLayoutIcon) then return false; endif;	// LayoutIcons change level only on free slots
 		if (iOldLevel > iNewLevel) then return false; endif;
 		if (iOldLevel < iNewLevel) then
 			var int iNeedFood = CNewPyramid.GetScalpCost(iOldLevel, iNewLevel);

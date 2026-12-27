@@ -5,10 +5,11 @@ using System.Globalization;
 namespace ParaWorldStatus.Models;
 
 /// <summary>
-/// One player of the state line's Players field: <c>Name|Tribe|Team|AI|HQ</c>, players separated by ';'.
+/// One player of the state line's Players field: <c>Name|Tribe|Team|AI|HQ|Color</c>, players separated by ';'.
 /// HQ is the start position (1..n) when the players chose their headquarters, else 0; older game versions write no HQ.
+/// Color is the player colour id of the slot (0-7 player colours), -1 if the game didn't write it.
 /// </summary>
-public sealed record PlayerInfo(string Name, string Tribe, int Team, bool IsAi, int Hq = 0)
+public sealed record PlayerInfo(string Name, string Tribe, int Team, bool IsAi, int Hq = 0, int Color = -1)
 {
     public static IReadOnlyList<PlayerInfo> ParseList(string? p_Text)
     {
@@ -25,7 +26,8 @@ public sealed record PlayerInfo(string Name, string Tribe, int Team, bool IsAi, 
                 continue;
             }
             int hq = (parts.Length > 4) ? ToInt(parts[4]) : 0;
-            players.Add(new PlayerInfo(parts[0].Trim(), parts[1].Trim(), ToInt(parts[2]), parts[3].Trim() == "1", Math.Max(hq, 0)));
+            int color = ((parts.Length > 5) && (parts[5].Trim().Length > 0)) ? ToInt(parts[5]) : -1;
+            players.Add(new PlayerInfo(parts[0].Trim(), parts[1].Trim(), ToInt(parts[2]), parts[3].Trim() == "1", Math.Max(hq, 0), color));
         }
         return players;
     }

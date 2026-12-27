@@ -1,5 +1,6 @@
 using MIRAGE.Shared;
 using MIRAGE.Shared.Logging;
+using MIRAGE.Shared.Processes;
 using ParaWorldStatus.Services;
 using ParaWorldStatus.ViewModels;
 using System;
@@ -18,7 +19,10 @@ namespace ParaWorldStatus;
 /// ParaWorldStatus.exe in Tools\ParaWorldStatus: shows the game state in Discord (rich presence) and starts the launcher
 /// when someone clicks "Join". The game writes its state to %APPDATA%\SpieleEntwicklungsKombinat\Paraworld\DiscordState.
 /// When the host of a network multiplayer match with at least two human players starts the match, it posts the match
-/// info to the match webhook (<see cref="MatchWebhookAddress"/>; off with --no-match-webhook).
+/// info to the match webhook (<see cref="MatchWebhookAddress"/>; off with --no-match-webhook), and changes that
+/// message to the result (with the replay) when the match is over (<see cref="MatchWebhook"/>). PWKiller and the
+/// launcher ask it to finish before they end it (<see cref="DiscordStatusFinish"/>): a reported match that still runs
+/// then gets its "ended" message first.
 /// <para>--encode-webhook "&lt;address&gt;": writes the encoded address for MatchWebhookAddress.cs to webhook_data.txt and exits.</para>
 /// </summary>
 public partial class App : Application
@@ -30,6 +34,9 @@ public partial class App : Application
     private DiscordService? m_discord;
     private GameStateWatcher? m_watcher;
     private HttpClient? m_http;
+    private MatchWebhook? m_matches;
+    private EventWaitHandle? m_finishEvent;
+    private RegisteredWaitHandle? m_finishWait;
 
     protected override void OnStartup(StartupEventArgs p_Args)
     {
@@ -100,18 +107,13 @@ public partial class App : Application
             WebhookSender sender = new(m_http, webhook, log);
             DiscordAppAssets assets = new(m_http, log);
             string version = typeof(App).Assembly.GetName().Version?.ToString(3) ?? "?";
+            MatchWebhook matches = new(sender, () => assets.GetAsync(), maps, version, paths.DiscordStateDir, log);
+            reporter = matches.Reporter;
+            m_matches = matches;
             watcher.StateChanged += p_State =>
             {
-                if (reporter.OnState(p_State))
-                {
-                    log.Info($"Match started ({p_State.Humans} humans, {p_State.Players.Count} players): sending the match webhook.");
-                    DateTime startUtc = DateTime.UtcNow;
-                    _ = Task.Run(async () =>
-                    {
-                        string? image = MatchMessage.GetMapImageUrl(await assets.GetAsync().ConfigureAwait(false), maps, p_State);
-                        _ = await sender.SendAsync(MatchMessage.BuildJson(p_State, maps, startUtc, version, image)).ConfigureAwait(false);
-                    });
-                }
+                Task? send = matches.OnState(p_State);
+                send?.ContinueWith(p_T => log.Error($"Match webhook: {p_T.Exception?.GetBaseException().Message}"), TaskContinuationOptions.OnlyOnFaulted);
             };
         }
         else
@@ -140,14 +142,55 @@ public partial class App : Application
             reporter.StopIgnoring();
         }
 
+        StartFinishListener(log);
+
         Views.MainWindow window = new() { DataContext = viewModel };
         MainWindow = window;
         ShutdownMode = ShutdownMode.OnMainWindowClose;
         window.Show();
     }
 
+    /// <summary>Waits for <see cref="DiscordStatusFinish.EventName"/> (PWKiller / the launcher are about to end the game's tools).</summary>
+    private void StartFinishListener(AppLog p_Log)
+    {
+        try
+        {
+            m_finishEvent = new EventWaitHandle(false, EventResetMode.AutoReset, DiscordStatusFinish.EventName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException or PlatformNotSupportedException)
+        {
+            p_Log.Warn($"Finish event not available: {ex.Message}");
+            return;
+        }
+        m_finishWait = ThreadPool.RegisterWaitForSingleObject(m_finishEvent, (_, _) => Finish(p_Log), null, Timeout.Infinite, true);
+    }
+
+    /// <summary>The game was ended from outside: send the "ended" message of a running reported match (at most 8 s), then exit.</summary>
+    private void Finish(AppLog p_Log)
+    {
+        p_Log.Info("Asked to finish (the game was ended from outside).");
+        Task? send = m_matches?.OnGameClosed();
+        if (send is not null)
+        {
+            try
+            {
+                if (!send.Wait(TimeSpan.FromSeconds(8)))
+                {
+                    p_Log.Warn("Match webhook not done after 8 s: exiting anyway.");
+                }
+            }
+            catch (AggregateException ex)
+            {
+                p_Log.Error($"Match webhook: {ex.GetBaseException().Message}");
+            }
+        }
+        _ = Dispatcher.BeginInvoke(new Action(() => Shutdown()));
+    }
+
     protected override void OnExit(ExitEventArgs p_Args)
     {
+        _ = m_finishWait?.Unregister(null);
+        m_finishEvent?.Dispose();
         m_watcher?.Dispose();
         m_discord?.Dispose();
         m_http?.Dispose();
