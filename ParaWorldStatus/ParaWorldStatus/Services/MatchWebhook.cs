@@ -17,6 +17,9 @@ namespace ParaWorldStatus.Services;
 /// <see cref="WebhookSender.MaxFileBytes"/> is not attached. If the start message failed, the ended message is posted
 /// as a new message. A final result (a winner or a draw was announced) changes the message at once, after
 /// <see cref="FinalResultDelay"/> so that the win of every team member is in (the latest result of the match is used).
+/// The start message is only sent when the match still runs <see cref="StartDelay"/> after its start (5 minutes): a match
+/// that crashes or is restarted at once, or a short match, sends nothing at all. When the game is ended from outside
+/// (PWKiller, <see cref="OnGameClosed"/>) a reported match that still runs gets its "ended" message at once.
 /// </summary>
 public sealed class MatchWebhook(WebhookSender p_Sender, Func<Task<IReadOnlyDictionary<string, string>>> p_GetAssets, MapCatalog p_Maps, string p_Version, string p_StateDir, ILog p_Log)
 {
@@ -41,6 +44,47 @@ public sealed class MatchWebhook(WebhookSender p_Sender, Func<Task<IReadOnlyDict
 
     /// <summary>Wait after a final result before the message is changed (team members win one after another, the requested statistics arrive).</summary>
     public TimeSpan FinalResultDelay { get; init; } = TimeSpan.FromSeconds(8);
+
+    /// <summary>The start message is sent only when the match still runs this long after it started (zero: at once).</summary>
+    public TimeSpan StartDelay { get; init; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// The game was ended from outside (PWKiller, the launcher; ParaWorldStatus is asked to finish): a reported match
+    /// that is still running gets its "ended" message now, with the last result the host wrote; a final result that is
+    /// waiting for <see cref="FinalResultDelay"/> is sent without waiting further. Returns the webhook calls to wait for
+    /// (null if there are none).
+    /// </summary>
+    public Task? OnGameClosed()
+    {
+        lock (m_lock)
+        {
+            Task? waiting = null;
+            Session? ending = m_ending;
+            if (ending is not null)
+            {
+                _ = ending.Hurry.TrySetResult();
+                waiting = ending.EndTask;
+            }
+            Session? session = m_session;
+            GameState? result = Reporter.LastResult;
+            bool reported = Reporter.GameClosed();
+            m_session = null;
+            if ((session is null) || !reported)
+            {
+                return waiting;
+            }
+            _ = session.Cancelled.TrySetResult();
+            if (!session.Posted)
+            {
+                m_log.Info("Game closed before the match message was due: nothing sent.");
+                return waiting;
+            }
+            session.Latest = result;
+            m_log.Info("Game closed from outside (PWKiller): changing the match message.");
+            session.EndTask = SendEndedAsync(session, TimeSpan.Zero, UtcNow());
+            return (waiting is null) ? session.EndTask : Task.WhenAll(waiting, session.EndTask);
+        }
+    }
 
     /// <summary>The webhook calls of a state (null if it causes none); the caller runs it in the background.</summary>
     public Task? OnState(GameState p_State)
@@ -83,11 +127,17 @@ public sealed class MatchWebhook(WebhookSender p_Sender, Func<Task<IReadOnlyDict
         {
             case MatchEvent.Started:
             {
-                m_log.Info($"Match started ({p_State.Humans} humans, {p_State.Players.Count} players): sending the match webhook.");
                 Session session = new(p_State, UtcNow(), DateTime.Now) { ColorsSent = p_State.Players.Any(static p_P => p_P.Color >= 0) };
-                session.MessageId = PostStartAsync(session);
                 m_session = session;
-                return session.MessageId;
+                if (StartDelay <= TimeSpan.Zero)
+                {
+                    m_log.Info($"Match started ({p_State.Humans} humans, {p_State.Players.Count} players): sending the match webhook.");
+                    session.Posted = true;
+                    session.MessageId = PostStartAsync(session);
+                    return session.MessageId;
+                }
+                m_log.Info($"Match started ({p_State.Humans} humans, {p_State.Players.Count} players): the match webhook is sent if it still runs in {StartDelay.TotalMinutes:0.#} minutes.");
+                return PostStartLaterAsync(session);
             }
             case MatchEvent.Ended:
             {
@@ -97,12 +147,19 @@ public sealed class MatchWebhook(WebhookSender p_Sender, Func<Task<IReadOnlyDict
                 {
                     return null;
                 }
+                _ = session.Cancelled.TrySetResult();
+                if (!session.Posted)
+                {
+                    m_log.Info($"Match ended within {StartDelay.TotalMinutes:0.#} minutes of its start: no match message.");
+                    return null;
+                }
                 GameState? result = Reporter.LastResult;
                 bool final = result?.Final == true;
                 session.Latest = result;
                 m_ending = final ? session : null;
                 m_log.Info((result is null) ? "Match ended without a result: changing the match message." : final ? "Match decided: changing the match message." : "Match ended: changing the match message.");
-                return SendEndedAsync(session, final ? FinalResultDelay : TimeSpan.Zero, UtcNow());
+                session.EndTask = SendEndedAsync(session, final ? FinalResultDelay : TimeSpan.Zero, UtcNow());
+                return session.EndTask;
             }
             case MatchEvent.None:
             default:
@@ -150,6 +207,25 @@ public sealed class MatchWebhook(WebhookSender p_Sender, Func<Task<IReadOnlyDict
         _ = await m_sender.EditAsync(id, MatchMessage.BuildJson(p_Session.Start, m_maps, p_Session.StartUtc, m_version, image)).ConfigureAwait(false);
     }
 
+    /// <summary>Sends the start message after <see cref="StartDelay"/> if the match is still the running one.</summary>
+    private async Task PostStartLaterAsync(Session p_Session)
+    {
+        _ = await Task.WhenAny(Task.Delay(StartDelay), p_Session.Cancelled.Task).ConfigureAwait(false);
+        Task<string?> post;
+        lock (m_lock)
+        {
+            if (!ReferenceEquals(m_session, p_Session) || p_Session.Cancelled.Task.IsCompleted)
+            {
+                return;
+            }
+            m_log.Info($"Match still running after {StartDelay.TotalMinutes:0.#} minutes: sending the match webhook.");
+            p_Session.Posted = true;
+            post = PostStartAsync(p_Session);
+            p_Session.MessageId = post;
+        }
+        _ = await post.ConfigureAwait(false);
+    }
+
     private async Task<string?> PostStartAsync(Session p_Session)
     {
         string? image = await GetImageAsync(p_Session.Start).ConfigureAwait(false);
@@ -160,7 +236,7 @@ public sealed class MatchWebhook(WebhookSender p_Sender, Func<Task<IReadOnlyDict
     {
         if (p_Delay > TimeSpan.Zero)
         {
-            await Task.Delay(p_Delay).ConfigureAwait(false);
+            _ = await Task.WhenAny(Task.Delay(p_Delay), p_Session.Hurry.Task).ConfigureAwait(false);
         }
         GameState? result;
         lock (m_lock)
@@ -298,5 +374,17 @@ public sealed class MatchWebhook(WebhookSender p_Sender, Func<Task<IReadOnlyDict
 
         /// <summary>The result the ended message shows (updated until it is sent).</summary>
         public GameState? Latest { get; set; }
+
+        /// <summary>The start message was sent (or is being sent); false while <see cref="StartDelay"/> runs.</summary>
+        public bool Posted { get; set; }
+
+        /// <summary>Set when the match ended or the game was closed: the waiting start message is not sent.</summary>
+        public TaskCompletionSource Cancelled { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Set when the game is closed: a final result doesn't wait for <see cref="FinalResultDelay"/> any longer.</summary>
+        public TaskCompletionSource Hurry { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The "ended" webhook calls, once started.</summary>
+        public Task? EndTask { get; set; }
     }
 }

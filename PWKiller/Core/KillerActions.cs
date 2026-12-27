@@ -20,8 +20,24 @@ public sealed class KillerActions(GamePaths p_Paths, ILog p_Log)
     /// <summary>Ends Paraworld.exe, PWClient.exe, PWServer.exe and the Discord status, then resets UseUslCPP.</summary>
     public void KillGame()
     {
-        _ = GameProcesses.KillAll([.. GameProcesses.All, GameProcesses.DiscordStatus], m_log);
+        KillGameAndStatus();
         _ = ResetServerScripts();
+    }
+
+    /// <summary>
+    /// Ends the game's processes first, then asks ParaWorldStatus to finish (it sends the "match ended" message of a match
+    /// it reported, then exits; <see cref="DiscordStatusFinish"/>) and ends it if it is still running.
+    /// </summary>
+    private void KillGameAndStatus()
+    {
+        _ = GameProcesses.KillAll(GameProcesses.All, m_log);
+        FinishStatus();
+    }
+
+    private void FinishStatus()
+    {
+        _ = DiscordStatusFinish.Request(DiscordStatusFinish.DefaultWait, m_log);
+        _ = GameProcesses.KillAll([GameProcesses.DiscordStatus], m_log);
     }
 
     /// <summary>
@@ -52,15 +68,15 @@ public sealed class KillerActions(GamePaths p_Paths, ILog p_Log)
         {
             case WatchEnd.ClientGone:
                 m_log.Info("PWClient.exe is gone (closed or crashed): ending the rest of the game.");
-                _ = GameProcesses.KillAll([.. GameProcesses.All, GameProcesses.DiscordStatus], m_log);
+                KillGameAndStatus();
                 break;
             case WatchEnd.ServerGone:
                 m_log.Info("PWServer.exe crashed (or a dedicated server ended): ending the rest of the game.");
-                _ = GameProcesses.KillAll([.. GameProcesses.All, GameProcesses.DiscordStatus], m_log);
+                KillGameAndStatus();
                 break;
             default:
                 m_log.Info("The game didn't start.");
-                _ = GameProcesses.KillAll([GameProcesses.DiscordStatus], m_log);
+                FinishStatus();
                 break;
         }
         _ = ResetServerScripts();

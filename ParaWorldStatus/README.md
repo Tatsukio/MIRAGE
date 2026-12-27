@@ -48,8 +48,14 @@ colour as a coloured heart (Players field `Name|Tribe|Team|AI|HQ|Color`). Everyt
 Every match keeps the id of its own start message (`MatchWebhook`), so the result never goes to another match's
 message; if the start message failed, the result is posted as a new message.
 
+Since 2.4.0 the start message is sent only when the match still runs 5 minutes after its start (`MatchWebhook.StartDelay`):
+a match that crashes at once, is restarted right away or is shorter than 5 minutes sends nothing at all.
+
 The launcher starts ParaWorldStatus before every game when "EnableDiscordStatus" is on; PWKiller ends it after the
-game.
+game. Since 2.4.0 PWKiller (and the launcher before a new game) first asks it to finish with the named event
+`Local\MIRAGE_ParaWorldStatus_Finish` (`MIRAGE.Shared.Processes.DiscordStatusFinish`): a reported match that still
+runs (e.g. the host ended the game with PWKiller) gets its "Multiplayer match ended" message (winner "Unknown" without
+a result), then ParaWorldStatus exits. PWKiller waits at most 10 s, then ends it as before.
 
 ## Structure
 

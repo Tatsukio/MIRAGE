@@ -98,6 +98,20 @@ public sealed class MatchReporter
         return MatchEvent.Started;
     }
 
+    /// <summary>
+    /// The game was ended from outside (ParaWorldStatus is asked to finish): forget the match. Returns true if a reported
+    /// match was running and had not ended yet (its "ended" message is still due).
+    /// </summary>
+    public bool GameClosed()
+    {
+        bool open = m_started && !m_ended;
+        m_handled = false;
+        m_started = false;
+        m_ended = false;
+        m_matchId = string.Empty;
+        return open;
+    }
+
     private MatchEvent Leave()
     {
         bool ended = m_started && !m_ended;

@@ -3,6 +3,7 @@ using ParaWorldStatus.Services;
 using ParaWorldStatus.ViewModels;
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -401,7 +402,7 @@ internal static class StatusTests
             RecordingHandler handler = new() { PatchFileStatus = HttpStatusCode.RequestEntityTooLarge };
             using HttpClient http = new(handler);
             ListLog log = new();
-            MatchWebhook matches = new(new WebhookSender(http, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.3.2", dir, log) { FinalResultDelay = TimeSpan.Zero };
+            MatchWebhook matches = new(new WebhookSender(http, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.3.2", dir, log) { FinalResultDelay = TimeSpan.Zero, StartDelay = TimeSpan.Zero };
             matches.OnState(GameState.Parse(c_Match)!)!.GetAwaiter().GetResult();
             // The game may still hold the replay open: it is read with sharing.
             using (FileStream open = new(Path.Combine(dir, "match_replay.rpl"), FileMode.Create, FileAccess.ReadWrite, FileShare.ReadWrite))
@@ -419,7 +420,7 @@ internal static class StatusTests
             // Colours known only after the start message: it is changed once.
             RecordingHandler handler2 = new();
             using HttpClient http2 = new(handler2);
-            MatchWebhook colours = new(new WebhookSender(http2, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.3.3", dir, log);
+            MatchWebhook colours = new(new WebhookSender(http2, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.3.3", dir, log) { StartDelay = TimeSpan.Zero };
             var start = GameState.Parse(c_Match)!;
             colours.OnState(start)!.GetAwaiter().GetResult();
             var coloured = start with { Players = [.. start.Players.Select(static (p_P, p_I) => p_P with { Color = p_I })], Additional = "x" };
@@ -427,6 +428,60 @@ internal static class StatusTests
             Assert.Equal(2, handler2.Requests.Count);
             Assert.True(handler2.Requests[1].Line.StartsWith("PATCH ", StringComparison.Ordinal) && handler2.Requests[1].Body.Contains("Multiplayer match started", StringComparison.Ordinal), "start message with colours");
             Assert.Null(colours.OnState(coloured with { Additional = "y" }), "only once");
+        }
+        finally
+        {
+            Directory.Delete(dir, true);
+        }
+    }
+
+    [Test]
+    private static void StartDelayAndGameClosed()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "pws_test_" + Guid.NewGuid().ToString("N"));
+        _ = Directory.CreateDirectory(dir);
+        try
+        {
+            ListLog log = new();
+            var match = GameState.Parse(c_Match)!;
+            var menu = GameState.Parse("GSRVersion=1,StateType=StateSmall,Details=In mainmenu,Mods=MIRAGE")!;
+
+            // A match that ends within the start delay sends nothing at all.
+            RecordingHandler handler = new();
+            using HttpClient http = new(handler);
+            MatchWebhook shortMatch = new(new WebhookSender(http, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.4.0", dir, log) { StartDelay = TimeSpan.FromMilliseconds(300) };
+            Task waiting = shortMatch.OnState(match)!;
+            Assert.Null(shortMatch.OnState(menu), "ended before the delay: no ended message");
+            Assert.True(waiting.Wait(TimeSpan.FromSeconds(5)), "the waiting start ends");
+            Assert.Equal(0, handler.Requests.Count, "short match: no webhook");
+            Assert.Null(shortMatch.OnGameClosed(), "nothing open");
+
+            // A match that still runs after the delay gets its start message; closing the game ends it.
+            RecordingHandler handler2 = new();
+            using HttpClient http2 = new(handler2);
+            MatchWebhook longMatch = new(new WebhookSender(http2, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.4.0", dir, log) { StartDelay = TimeSpan.FromMilliseconds(200) };
+            Assert.True(longMatch.OnState(match)!.Wait(TimeSpan.FromSeconds(5)));
+            Assert.Equal(1, handler2.Requests.Count, "start message after the delay");
+            Assert.True(handler2.Requests[0].Line.StartsWith("POST ", StringComparison.Ordinal) && handler2.Requests[0].Body.Contains("Multiplayer match started", StringComparison.Ordinal));
+            Task closed = longMatch.OnGameClosed()!;
+            Assert.True(closed.Wait(TimeSpan.FromSeconds(15)));
+            Assert.Equal(2, handler2.Requests.Count, "ended message when the game is closed");
+            Assert.True(handler2.Requests[1].Line.StartsWith("PATCH ", StringComparison.Ordinal) && handler2.Requests[1].Body.Contains("Multiplayer match ended", StringComparison.Ordinal));
+            Assert.Null(longMatch.OnState(menu), "not ended twice");
+            Assert.Equal(2, handler2.Requests.Count);
+
+            // Closing the game while a final result waits: sent without waiting for the rest of the delay.
+            RecordingHandler handler3 = new();
+            using HttpClient http3 = new(handler3);
+            MatchWebhook decided = new(new WebhookSender(http3, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.4.0", dir, log) { StartDelay = TimeSpan.Zero, FinalResultDelay = TimeSpan.FromSeconds(60) };
+            decided.OnState(match)!.GetAwaiter().GetResult();
+            Task final = decided.OnState(GameState.Parse(c_Result)! with { Final = true })!;
+            Assert.False(final.IsCompleted, "waits for the final delay");
+            Stopwatch watch = Stopwatch.StartNew();
+            Task hurry = decided.OnGameClosed()!;
+            Assert.True(hurry.Wait(TimeSpan.FromSeconds(15)), "not 60 s");
+            Assert.True(watch.Elapsed < TimeSpan.FromSeconds(15));
+            Assert.Equal(2, handler3.Requests.Count, "start + ended");
         }
         finally
         {
@@ -514,7 +569,7 @@ internal static class StatusTests
             ListLog log = new();
             WebhookSender sender = new(http, new Uri("https://example.invalid/api/webhooks/1/abc"), log);
             DateTime now = DateTime.UtcNow;
-            MatchWebhook matches = new(sender, static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.3.0", dir, log) { UtcNow = () => now };
+            MatchWebhook matches = new(sender, static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.3.0", dir, log) { UtcNow = () => now, StartDelay = TimeSpan.Zero };
             var match = GameState.Parse(c_Match)!;
             var menu = GameState.Parse("GSRVersion=1,StateType=StateSmall,Details=In mainmenu,Mods=MIRAGE")!;
 
@@ -532,7 +587,7 @@ internal static class StatusTests
             // A decided match is changed at once (with the latest result), and leaving it later sends nothing.
             RecordingHandler handler3 = new();
             using HttpClient http3 = new(handler3);
-            MatchWebhook decided = new(new WebhookSender(http3, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.3.1", dir, log) { UtcNow = () => now, FinalResultDelay = TimeSpan.FromMilliseconds(200) };
+            MatchWebhook decided = new(new WebhookSender(http3, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.3.1", dir, log) { UtcNow = () => now, FinalResultDelay = TimeSpan.FromMilliseconds(200), StartDelay = TimeSpan.Zero };
             decided.OnState(match)!.GetAwaiter().GetResult();
             var final = GameState.Parse(c_Result)! with { Final = true, Results = [new PlayerResult("Bob_*", true, 1, 2, 3, 4)] };
             Task ended = decided.OnState(final)!;
@@ -563,7 +618,7 @@ internal static class StatusTests
             // The start message failed: the result is posted as a new message, without a replay.
             RecordingHandler failing = new() { PostStatus = HttpStatusCode.InternalServerError };
             using HttpClient http2 = new(failing);
-            MatchWebhook other = new(new WebhookSender(http2, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.3.0", dir, log);
+            MatchWebhook other = new(new WebhookSender(http2, new Uri("https://example.invalid/api/webhooks/1/abc"), log), static () => Task.FromResult<IReadOnlyDictionary<string, string>>(new Dictionary<string, string>()), LoadMaps(), "2.3.0", dir, log) { StartDelay = TimeSpan.Zero };
             other.OnState(match)!.GetAwaiter().GetResult();
             other.OnState(menu)!.GetAwaiter().GetResult();
             Assert.Equal(2, failing.Requests.Count);

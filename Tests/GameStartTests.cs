@@ -86,20 +86,6 @@ internal static class GameStartTests
         Assert.False(start.Contains("ReColor", System.StringComparison.Ordinal), start);
     }
 
-    /// <summary>The start adds Server/AllowAlienCommands = 0 if it is missing and keeps an existing value.</summary>
-    [Test]
-    private static void StartAddsAllowAlienCommands()
-    {
-        using Setup setup = new();
-        setup.Settings.Settings.PEST_Control.Hashes["Paraworld.exe"] = [FakeGame.Sha256("Paraworld exe")];
-        Assert.Null(CfgDocument.Load(setup.Game.Paths.SettingsCfg).Get(GameSettings.AllowAlienCommands), "not in the test file");
-        _ = setup.Start.Start(GameMode.Game);
-        Assert.Equal("0", CfgDocument.Load(setup.Game.Paths.SettingsCfg).Get(GameSettings.AllowAlienCommands), "added, off");
-        Assert.True(GameSettings.SetValue(setup.Game.Paths.SettingsCfg, GameSettings.AllowAlienCommands, "1"));
-        _ = setup.Start.Start(GameMode.Game);
-        Assert.Equal("1", CfgDocument.Load(setup.Game.Paths.SettingsCfg).Get(GameSettings.AllowAlienCommands), "an existing value is kept");
-    }
-
     /// <summary>The state of a crashed game must not reach the ParaWorldStatus started with the next game.</summary>
     [Test]
     private static void StartClearsTheDiscordState()

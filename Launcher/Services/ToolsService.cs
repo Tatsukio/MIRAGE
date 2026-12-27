@@ -88,6 +88,8 @@ public sealed class ToolsService(GamePaths p_Paths, ShellService p_Shell, ILog p
     /// <summary>Restarts ParaWorldStatus.exe (the Discord status), if it is installed.</summary>
     public void RestartDiscordStatus()
     {
+        // A ParaWorldStatus still running from the last game first sends the "match ended" message of an open match.
+        _ = DiscordStatusFinish.Request(TimeSpan.FromSeconds(5), m_log);
         _ = GameProcesses.KillAll([GameProcesses.DiscordStatus], m_log);
         if (!File.Exists(m_paths.DiscordStatusExe))
         {
