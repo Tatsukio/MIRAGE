@@ -16,6 +16,7 @@ class CBuilding inherit CFightingObj
 
 	var bool		m_bBuildingReady;			//declares if building is ready or not
 	var CObjList	m_xExtraCorpses;			// corpses of building parts
+	var string		m_sLimitClassCounted;		// the class CBLDGMgr counts this building under (building limits)
 
 	var bool	m_bUpgradeRes;				// can Characters deposite resin (harz) here
 	var bool	m_bUpgradeNat;				// can Characters deposite bone here
@@ -73,7 +74,7 @@ class CBuilding inherit CFightingObj
 	export const string	WORK_FINISHED_ANIM_NAME_1 = "work_finished";
 	export const string	WORK_FINISHED_ANIM_NAME_2 = "spawn";
 	export var bool		m_bUnderRepair; //for burning buildings which are under repair
-	export const vec3	CRANE_NONE = {0.0,0.0,0.0};
+	export const vec3	CRANE_NONE = {0.0, 0.0, 0.0};
 	export var bool		m_bPRDSFX;
 
 	class CBuildUpLink
@@ -213,7 +214,7 @@ class CBuilding inherit CFightingObj
 
 	export proc void Die()
 		CBLDGMgr.Get().RemoveBuilding(this);
-		CBLDGMgr.Get().RemoveClass(GetLimitClass(), GetTribeName(), GetOwner());
+		CBLDGMgr.Get().RemoveClass(GetCountedLimitClass(), GetTribeName(), GetOwner());
 		if (m_bBuildingReady) then
 			CBLDGConditionsMgr.Get().DeleteBuilding(this);
 			CreateCorpse();
@@ -293,7 +294,7 @@ class CBuilding inherit CFightingObj
 			for (i = 1) cond (i < iMaxDestDecoLinks) iter (i++) do
 				var CFourCC xLink = "D_" + i.ToReal().ToString("02.0");
 				var vec3 vDecoPos;
-				var vec3 vRot = {1.0,0.0,0.0};
+				var vec3 vRot = {1.0, 0.0, 0.0};
 				var real fRandomRot = ((Random.GetInt() % 100).ToReal() / 100.0) * Math.Pi() * 2.0;
 				var real fRandomPos = Random.MTRandF(-2.0, 2.0);
 				vRot.SetX(fRandomRot);
@@ -432,6 +433,7 @@ class CBuilding inherit CFightingObj
 		endif;
 		CBLDGMgr.Get().AddBuilding(this);
 		CBLDGMgr.Get().AddClass(GetLimitClass(), GetTribeName(), GetOwner(), p_bLoad);
+		m_sLimitClassCounted = GetLimitClass();
 		UpdateAttribs(p_bLoad);
 		AddUnit();
 		// Sets the Type of Classes on which the Function has Effect ...
@@ -681,7 +683,7 @@ class CBuilding inherit CFightingObj
 		if (GetOwner() == p_iNewOwner) then return; endif;
 		// Upadte the Ressource-Limits of the old Owner
 		CBLDGMgr.Get().RemoveBuilding(this);
-		CBLDGMgr.Get().RemoveClass(GetLimitClass(), GetTribeName(), GetOwner());
+		CBLDGMgr.Get().RemoveClass(GetCountedLimitClass(), GetTribeName(), GetOwner());
 		if (m_bBuildingReady) then
 			var ^CBasePlayer pxBasePlayer = CBasePlayer.GetPlayer(GetOwner());
 			if (pxBasePlayer != null) then
@@ -693,6 +695,7 @@ class CBuilding inherit CFightingObj
 		super.SetOwner(p_iNewOwner);
 		CBLDGMgr.Get().AddBuilding(this);
 		CBLDGMgr.Get().AddClass(GetLimitClass(), GetTribeName(), GetOwner());
+		m_sLimitClassCounted = GetLimitClass();
 		if (m_bBuildingReady) then
 			var ^CBasePlayer pxBasePlayer = CBasePlayer.GetPlayer(GetOwner());
 			if (pxBasePlayer != null) then
@@ -915,6 +918,7 @@ class CBuilding inherit CFightingObj
 
 	export proc void OnTechTreeChange(ref CStringArray p_rasChanges)
 		super.OnTechTreeChange(p_rasChanges);
+		UpdateCountedLimitClass();
 		m_fHealingValue = m_xTechTree.GetValueR("Objects/" + GetPlayerTribeName() + "/InventObjects/Healing/value", 1.0);
 		var int i, iC = p_rasChanges.NumEntries();
 		var bool bUpdateLimits;
@@ -1304,7 +1308,7 @@ class CBuilding inherit CFightingObj
 			m_xBUMgr.DieAndOut(true);
 		endif;
 		CBLDGMgr.Get().RemoveBuilding(this);
-		CBLDGMgr.Get().RemoveClass(GetLimitClass(), GetTribeName(), GetOwner());
+		CBLDGMgr.Get().RemoveClass(GetCountedLimitClass(), GetTribeName(), GetOwner());
 		if (m_bBuildingReady) then
 			CBLDGConditionsMgr.Get().DeleteBuilding(this);
 		endif;
@@ -1734,6 +1738,39 @@ class CBuilding inherit CFightingObj
 		endif;
 	endproc;
 
+	proc string GetCountedLimitClass()
+		if (!m_sLimitClassCounted.IsEmpty()) then return m_sLimitClassCounted; endif;
+		return GetLimitClass();
+	endproc;
+
+	proc void UpdateCountedLimitClass()
+		if (m_sLimitClassCounted.IsEmpty()) then return; endif;
+		var string sLimitClass = GetLimitClass();
+		if (sLimitClass == m_sLimitClassCounted) then return; endif;
+		if (GetClassName() == "aje_small_farm") then
+			CBLDGMgr.Get().RemoveClass(m_sLimitClassCounted, GetTribeName(), GetOwner());
+			CBLDGMgr.Get().AddClass(sLimitClass, GetTribeName(), GetOwner(), true);
+		endif;
+		m_sLimitClassCounted = sLimitClass;
+	endproc;
+
+	export proc void SetCountedLimitClass(string p_sLimitClass)
+		if (p_sLimitClass.IsEmpty()) then return; endif;
+		m_sLimitClassCounted = p_sLimitClass;
+	endproc;
+
+	export proc void SetPlacedLimitClass(string p_sLimitClass)
+		if (p_sLimitClass.IsEmpty()) then return; endif;
+		var string sOld = GetCountedLimitClass();
+		if (p_sLimitClass == sOld) then return; endif;
+		var string sTribe = GetTribeName();
+		var int iOwner = GetOwner();
+		CBLDGMgr.Get().RegisterClass(sOld, sTribe, iOwner);
+		CBLDGMgr.Get().RemoveClass(sOld, sTribe, iOwner);
+		CBLDGMgr.Get().AddClass(p_sLimitClass, sTribe, iOwner, false);
+		m_sLimitClassCounted = p_sLimitClass;
+	endproc;
+
 	export proc void SetReadyManually(bool p_bReady)
 		m_bBuildingReady = p_bReady;
 	endproc;
@@ -1926,7 +1963,7 @@ class CRallyBuilding inherit CBuilding
 
 	export proc CObjHndl GetSpawnPos(ref vec3 p_rvPos, ref vec3 p_rvRot)
 		if (m_xTeslaM.IsValid() && m_xTeslaM.GetObj()^.GetConstructLevel() >= 4) then
-			p_rvPos = m_xTeslaM.GetObj()^.GetPos() + ({0.0,1.0,0.0} * m_xTeslaM.GetObj()^.GetRadius());
+			p_rvPos = m_xTeslaM.GetObj()^.GetPos() + ({0.0, 1.0, 0.0} * m_xTeslaM.GetObj()^.GetRadius());
 			p_rvRot = m_xTeslaM.GetObj()^.GetRotation();
 			return m_xTeslaM;
 		endif;
@@ -2560,7 +2597,7 @@ class CTower inherit CBuilding
 			endif;
 			if (m_xTurret.IsValid()) then
 				var ^CGameObj pxWO = m_xTurret.GetObj();
-				var vec3 vCurDir = {0.0,1.0,0.0};
+				var vec3 vCurDir = {0.0, 1.0, 0.0};
 				pxWO^.GetRot().VecRotateU(vCurDir);
 				var vec3 vCur = vCurDir;
 				pxWO^.GetAdditionalRot().VecRotateU(vCur);
@@ -3465,7 +3502,7 @@ class CWall inherit CBuilding
 	endproc;
 
 	export proc void ExamineFlags()
-//		if (m_xTechTree.GetValueI("Objects/" + GetTribeName() + "/InventObjects/hu_falling_stones/invented", 0) != 0/* && GetGfxName()!="hu_palisade"*/)then
+//		if (m_xTechTree.GetValueI("Objects/" + GetTribeName() + "/InventObjects/hu_falling_stones/invented", 0) != 0/* && GetGfxName()!="hu_palisade"*/) then
 		if (m_xTechTree.GetValueI("Objects/" + GetTribeName() + "/InventObjects/hu_falling_stones/invented", 0) != 0/*&&GetGfxName()=="hu_re_enforced_wall"*/) then
 			m_bStones = true;
 		else
@@ -3718,7 +3755,7 @@ class CGate inherit CBuilding
 	const int	STONES_RELOAD_TIMER = 40017;
 
 	export proc void ExamineFlags()
-//		if (m_xTechTree.GetValueI("Objects/" + GetTribeName() + "/InventObjects/hu_falling_stones/invented", 0) != 0/* && GetGfxName()!="hu_palisade_gate"*/)then
+//		if (m_xTechTree.GetValueI("Objects/" + GetTribeName() + "/InventObjects/hu_falling_stones/invented", 0) != 0/* && GetGfxName()!="hu_palisade_gate"*/) then
 		if (m_xTechTree.GetValueI("Objects/" + GetTribeName() + "/InventObjects/hu_falling_stones/invented", 0) != 0/*&&GetGfxName()=="hu_re_enforced_wall_gate"*/) then
 			m_bStones = true;
 		else
@@ -4378,8 +4415,8 @@ class CHuFireplace inherit CFireplace
 			m_bEquipped = true;
 			var CFourCC xLink = "NOPE";
 			var ^CMirageDeco pxA;
-			m_avAddonOffsets.AddEntry({-0.5,11.0,0.0});
-			m_avAddonOffsets.AddEntry({-5.38,2.74,0.0});
+			m_avAddonOffsets.AddEntry( {-0.5, 11.0, 0.0} );
+			m_avAddonOffsets.AddEntry( {-5.38, 2.74, 0.0} );
 			var int i, iC = m_avAddonOffsets.NumEntries();
 			for (i = 0) cond (i < iC) iter (i++) do
 				pxA = cast<CMirageDeco>(CSrvWrap.GetObjMgr()^.CreateObj("hu_final_stage_deco_" + i.ToString(), GetOwner(), GetPos(), GetRotation()));
@@ -4498,10 +4535,10 @@ class CSeasFireplace inherit CFireplace
 			m_bEquipped = true;
 			var CFourCC xLink = "NOPE";
 			var ^CMirageDeco pxA;
-			m_avAddonOffsets.AddEntry({-3.31,-4.11,-14.06});
-			m_avAddonOffsets.AddEntry({-0.05,7.99,-0.52});
-			m_avAddonOffsets.AddEntry({0.08,3.98,-0.52});
-			m_avAddonOffsets.AddEntry({-8.77,8.71,-3.98});
+			m_avAddonOffsets.AddEntry( {-3.31, -4.11, -14.06} );
+			m_avAddonOffsets.AddEntry( {-0.05, 7.99, -0.52} );
+			m_avAddonOffsets.AddEntry( {0.08, 3.98, -0.52} );
+			m_avAddonOffsets.AddEntry( {-8.77, 8.71, -3.98} );
 			var int i, iC = m_avAddonOffsets.NumEntries();
 			for (i = 0) cond (i < iC) iter (i++) do
 				pxA = cast<CMirageDeco>(CSrvWrap.GetObjMgr()^.CreateObj("seas_final_stage_deco_" + i.ToString(), GetOwner(), GetPos(), GetRotation()));
@@ -4657,8 +4694,8 @@ class CNiFireplace inherit CFireplace
 			m_bEquipped = true;
 			var CFourCC xLink = "NOPE";
 			var ^CMirageDeco pxA;
-			m_avAddonOffsets.AddEntry({-7.35,-7.86,-2.9});
-			m_avAddonOffsets.AddEntry({6.36,-7.94,-2.9});
+			m_avAddonOffsets.AddEntry( {-7.35, -7.86, -2.9} );
+			m_avAddonOffsets.AddEntry( {6.36, -7.94, -2.9} );
 			var int i, iC = m_avAddonOffsets.NumEntries();
 			for (i = 0) cond (i < iC) iter (i++) do
 				pxA = cast<CMirageDeco>(CSrvWrap.GetObjMgr()^.CreateObj("ninigi_final_stage_deco_" + i.ToString(), GetOwner(), GetPos(), GetRotation()));
@@ -4954,7 +4991,7 @@ class CTemple inherit CBuilding
 		if (p_xRally.IsValid()) then
 			var ^CTeslaMachine pxM = cast<CTeslaMachine>(p_xRally.GetObj());
 			if (pxM == null) then m_xTeslaM = CObjHndl.Invalid(); return; endif;
-//			if (pxM^.GetOwner() != GetOwner()/*||!pxM^.IsReady()*/)then m_xTeslaM=CObjHndl.Invalid(); return; endif;
+//			if (pxM^.GetOwner() != GetOwner()/*||!pxM^.IsReady()*/) then m_xTeslaM = CObjHndl.Invalid(); return; endif;
 			if (!CSrvWrap.GetDiplomacyMgr().GetIsFriend(pxM^.GetOwner(), GetOwner()) || !CSrvWrap.GetDiplomacyMgr().GetIsFriend(GetOwner(), pxM^.GetOwner()) || !pxM^.IsReady()) then m_xTeslaM = CObjHndl.Invalid(); return; endif;
 			m_xTeslaM = pxM^.GetHandle();
 		else
@@ -4964,7 +5001,7 @@ class CTemple inherit CBuilding
 
 	export proc CObjHndl GetSpawnPos(ref vec3 p_rvPos, ref vec3 p_rvRot)
 		if (m_xTeslaM.IsValid() && m_xTeslaM.GetObj()^.GetConstructLevel() >= 4) then
-			p_rvPos = m_xTeslaM.GetObj()^.GetPos() + ({0.0,1.0,0.0} * m_xTeslaM.GetObj()^.GetRadius());
+			p_rvPos = m_xTeslaM.GetObj()^.GetPos() + ({0.0, 1.0, 0.0} * m_xTeslaM.GetObj()^.GetRadius());
 			p_rvRot = m_xTeslaM.GetObj()^.GetRotation();
 			return m_xTeslaM;
 		endif;
@@ -5032,7 +5069,7 @@ class CNPCSeller inherit CBuilding
 
 	export proc CObjHndl GetSpawnPos(ref vec3 p_rvPos, ref vec3 p_rvRot)
 		if (m_xTeslaM.IsValid() && m_xTeslaM.GetObj()^.GetConstructLevel() >= 4) then
-			p_rvPos = m_xTeslaM.GetObj()^.GetPos() + ({0.0,1.0,0.0} * m_xTeslaM.GetObj()^.GetRadius());
+			p_rvPos = m_xTeslaM.GetObj()^.GetPos() + ({0.0, 1.0, 0.0} * m_xTeslaM.GetObj()^.GetRadius());
 			p_rvRot = m_xTeslaM.GetObj()^.GetRotation();
 			return m_xTeslaM;
 		endif;
@@ -6878,7 +6915,7 @@ class CTrap inherit CBuilding
 	const int		TIMER_ON_HIDE_TRIGGERED = 40185;
 
 	export constructor()
-		//m_pxQuery=new CTrapQuery(this); RT#15528 init error of object handle, handle is only valid after objectmanager finished the CreateObj method; moved this line to OnInit
+		//m_pxQuery = new CTrapQuery(this); RT#15528 init error of object handle, handle is only valid after objectmanager finished the CreateObj method; moved this line to OnInit
 		m_bEnableOnReady = true;
 	endconstructor;
 
@@ -7826,7 +7863,7 @@ class CMinefield inherit CTrap
 //				endif;
 //			endwhile;
 			CBLDGMgr.Get().RemoveBuilding(this);
-			CBLDGMgr.Get().RemoveClass(GetLimitClass(), GetTribeName(), GetOwner());
+			CBLDGMgr.Get().RemoveClass(GetCountedLimitClass(), GetTribeName(), GetOwner());
 			if (m_bBuildingReady) then
 				CBLDGConditionsMgr.Get().DeleteBuilding(this);
 			endif;
@@ -9361,25 +9398,25 @@ class CSwimmingHarbour inherit CHarbour
 		if (GetClassName() == "aje_floating_harbour" && m_bBuildingReady && m_xTurtles.NumEntries() == 0) then
 			var ^CGameObj pxObj = CSrvWrap.GetObjMgr()^.CreateObj("aje_floating_harbour_macrolemys", GetOwner());
 			var CFourCC xLink = "Cr_1";
-			pxObj^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0,0.0,0.0}, "swim_1");
+			pxObj^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0, 0.0, 0.0}, "swim_1");
 			AddGroupedChildren(pxObj^.GetGuid());
 			m_xTurtles.Include(pxObj^.GetHandle());
 
 			pxObj = CSrvWrap.GetObjMgr()^.CreateObj("aje_floating_harbour_macrolemys", GetOwner());
 			xLink = "Cr_2";
-			pxObj^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0,0.0,0.0}, "swim_1");
+			pxObj^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0, 0.0, 0.0}, "swim_1");
 			AddGroupedChildren(pxObj^.GetGuid());
 			m_xTurtles.Include(pxObj^.GetHandle());
 
 			pxObj = CSrvWrap.GetObjMgr()^.CreateObj("aje_floating_harbour_macrolemys", GetOwner());
 			xLink = "Cr_3";
-			pxObj^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0,0.0,0.0}, "swim_1");
+			pxObj^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0, 0.0, 0.0}, "swim_1");
 			AddGroupedChildren(pxObj^.GetGuid());
 			m_xTurtles.Include(pxObj^.GetHandle());
 
 			pxObj = CSrvWrap.GetObjMgr()^.CreateObj("aje_floating_harbour_macrolemys", GetOwner());
 			xLink = "Cr_4";
-			pxObj^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0,0.0,0.0}, "swim_1");
+			pxObj^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0, 0.0, 0.0}, "swim_1");
 			AddGroupedChildren(pxObj^.GetGuid());
 			m_xTurtles.Include(pxObj^.GetHandle());
 		endif;
@@ -9573,7 +9610,7 @@ class CSwimmingHarbour inherit CHarbour
 	endproc;
 
 //	export proc bool SetRallyPoint(vec3 p_vPoint, CObjHndl p_xTarget)
-//		if (!p_xTarget.IsValid() && p_vPoint == {0.0,0.0,0.0} && GetRallySite()) then
+//		if (!p_xTarget.IsValid() && p_vPoint == {0.0, 0.0, 0.0} && GetRallySite()) then
 //			return false;
 //		endif;
 //		return super.SetRallyPoint(p_vPoint, p_xTarget);
@@ -9609,7 +9646,7 @@ class CSwimmingHarbour inherit CHarbour
 			if (!m_xTurtles[i].IsValid()) then continue; endif;
 			xLink = "Cr_" + (i + 1).ToString();
 			m_xTurtles[i].GetObj()^.SetGFX("Macrolemys_Land");
-			m_xTurtles[i].GetObj()^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0,0.0,0.0}, "walk_1");
+			m_xTurtles[i].GetObj()^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0, 0.0, 0.0}, "walk_1");
 		endfor;
 	endproc;
 
@@ -9620,7 +9657,7 @@ class CSwimmingHarbour inherit CHarbour
 			if (!m_xTurtles[i].IsValid()) then continue; endif;
 			xLink = "Cr_" + (i + 1).ToString();
 			m_xTurtles[i].GetObj()^.SetGFX("Macrolemys_Water");
-			m_xTurtles[i].GetObj()^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0,0.0,0.0}, "swim_1");
+			m_xTurtles[i].GetObj()^.FlexLinkAction(GetHandle(), xLink, 0.0, {0.0, 0.0, 0.0}, "swim_1");
 		endfor;
 	endproc;
 */
@@ -10095,6 +10132,8 @@ endclass;
 
 class CLaunchPad inherit CBuilding
 
+	const string	RUINS_REBUILT_FILTER = "/Filters/Ninigi/Upgrades/ninigi_telescope_tower_ruins/rebuilt";
+
 	export proc void OnInit(bool p_bLoad)
 		super.OnInit(p_bLoad);
 	endproc;
@@ -10109,6 +10148,37 @@ class CLaunchPad inherit CBuilding
 				endif;
 			endif;
 		endif;
+		var ^CTechTreeDef pxDef = GetTechTreeDef();
+		if (!CSrvWrap.GetCurLevel()^.IsEditable() && IsReady() && pxDef != null && pxDef^.HasFilter(RUINS_REBUILT_FILTER)) then
+			ShowRebuiltRuins();
+		endif;
+	endproc;
+
+	export proc void SetReady()
+		var bool bRebuilt = GetClassName() == "ninigi_telescope_tower_ruins" && !CSrvWrap.GetCurLevel()^.IsEditable();
+		if (bRebuilt) then
+			EnableRebuiltFilter();
+		endif;
+		super.SetReady();
+		if (bRebuilt) then
+			ShowRebuiltRuins();
+		endif;
+	endproc;
+
+	proc void EnableRebuiltFilter()
+		var ^CTechTreeDef pxDef = GetTechTreeDef();
+		if (pxDef != null && !pxDef^.HasFilter(RUINS_REBUILT_FILTER)) then
+			pxDef^.EnableFilter(RUINS_REBUILT_FILTER);
+		endif;
+	endproc;
+
+	proc void ShowRebuiltRuins()
+		if (GetClassName() != "ninigi_telescope_tower_ruins") then return; endif;
+		EnableRebuiltFilter();
+		if (GetGfxName() != "ninigi_telescope_tower") then
+			SetGFX("ninigi_telescope_tower");
+		endif;
+		SetIdleAnim();
 	endproc;
 
 endclass;
@@ -10681,15 +10751,15 @@ class CScorpionBoss inherit CBuilding
 			SetVisInFOW(true);
 			SetHitable(false);
 			SetSelectable(false);
-			var ^CScorpionPanel pxPanel = cast<CScorpionPanel>(CSrvWrap.GetObjMgr()^.CreateObj("scorpion_panel_a", GetOwner(), GetPos() + {-20.0,20.0,0.0}));
+			var ^CScorpionPanel pxPanel = cast<CScorpionPanel>(CSrvWrap.GetObjMgr()^.CreateObj("scorpion_panel_a", GetOwner(), GetPos() + {-20.0, 20.0, 0.0} ));
 			m_xPanelA = pxPanel^.GetHandle();
 			pxPanel^.SetBoss(GetHandle());
 			pxPanel^.SetState(2);
-			pxPanel = cast<CScorpionPanel>(CSrvWrap.GetObjMgr()^.CreateObj("scorpion_panel_b", GetOwner(), GetPos() + {-20.0,0.0,0.0}));
+			pxPanel = cast<CScorpionPanel>(CSrvWrap.GetObjMgr()^.CreateObj("scorpion_panel_b", GetOwner(), GetPos() + {-20.0, 0.0, 0.0} ));
 			m_xPanelB = pxPanel^.GetHandle();
 			pxPanel^.SetBoss(GetHandle());
 			pxPanel^.SetState(1);
-			pxPanel = cast<CScorpionPanel>(CSrvWrap.GetObjMgr()^.CreateObj("scorpion_panel_c", GetOwner(), GetPos() + {-20.0,-20.0,0.0}));
+			pxPanel = cast<CScorpionPanel>(CSrvWrap.GetObjMgr()^.CreateObj("scorpion_panel_c", GetOwner(), GetPos() + {-20.0, -20.0, 0.0} ));
 			m_xPanelC = pxPanel^.GetHandle();
 			pxPanel^.SetBoss(GetHandle());
 			pxPanel^.SetState(0);

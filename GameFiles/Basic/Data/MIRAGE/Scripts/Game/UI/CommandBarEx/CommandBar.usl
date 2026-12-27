@@ -3262,7 +3262,7 @@ class CCommandBar inherit CWindow
 		endfor;
 		if (iMin > 0) then
 			xObject = xCurFocus[iIndex];
-			CEvt_GamePlayCommand.Send(xObject, "StornoLast", xInvalid, {0.0,0.0,0.0}, "");
+			CEvt_GamePlayCommand.Send(xObject, "StornoLast", xInvalid, {0.0, 0.0, 0.0}, "");
 		endif;
 		return true;
 	endproc;
@@ -3270,14 +3270,14 @@ class CCommandBar inherit CWindow
 	export proc bool StornoAll()
 		var CObjList xCurFocus = CMirageClnMgr.Get().GetFocusList(CClientWrap.GetSelection());
 		var CClntHndl xObject;
-		CEvt_GamePlayCommand.Send(xCurFocus, "StornoAll", xObject, {0.0,0.0,0.0}, "");
+		CEvt_GamePlayCommand.Send(xCurFocus, "StornoAll", xObject, {0.0, 0.0, 0.0}, "");
 		return true;
 	endproc;
 
 	export proc bool StornoEveryone()
 		var CObjList xSelection = CClientWrap.GetSelection();
 		var CClntHndl xObject;
-		CEvt_GamePlayCommand.Send(xSelection, "StornoAll", xObject, {0.0,0.0,0.0}, "");
+		CEvt_GamePlayCommand.Send(xSelection, "StornoAll", xObject, {0.0, 0.0, 0.0}, "");
 		return true;
 	endproc;
 
@@ -4409,6 +4409,13 @@ class CCommandBar inherit CWindow
 					sTribe = pxAction^.GetSubValue("product_tribe", sTribe);
 					p_riCur = GetBuildingCount(sResult);
 					p_riMax = m_xCurTechTree.GetValueI("Objects/" + sTribe + "/BLDG/" + sResult + "/max_quantity", -1);
+					if (sResult == "aje_small_farm" || sResult == "aje_medium_farm" || sResult == "aje_huge_farm") then
+						var string sFarmNode = "Objects/" + sTribe + "/BLDG/aje_small_farm/";
+						p_riMax = m_xCurTechTree.GetValueI(sFarmNode + "max_quantity_" + sResult, m_xCurTechTree.GetValueI(sFarmNode + "max_quantity", -1));
+					endif;
+					if (p_riMax > 0) then
+						p_riCur += GetQueuedUpgradeCount(sTribe, sResult);
+					endif;
 //					if (m_xCurTechTree.GetValueI("Objects/" + sTribe + "/BuildingCount/" + sResult + "/max_reached", 0) == 1) then
 					if ((p_riMax > 0 && (p_riCur >= p_riMax)) || m_xCurTechTree.GetValueI("Objects/" + sTribe + "/BuildingCount/" + sResult + "/max_reached", 0) == 1) then
 						p_rbMaxReached = true;
@@ -4630,6 +4637,10 @@ class CCommandBar inherit CWindow
 		if (iSupply > 0) then
 			p_rsToolTip += " %" + sSupply + "%";
 		endif;
+		var string sSupplyLimit = CMirageClnMgr.Get().GetActionSupplyLimitToolTip(m_xCurTechTree, p_sPath);
+		if (!sSupplyLimit.IsEmpty()) then
+			p_rsToolTip += " %" + sSupplyLimit + "%";
+		endif;
 		return;
 	endproc;
 
@@ -4764,6 +4775,63 @@ class CCommandBar inherit CWindow
 			if (!CompareClass(xBldg[i], p_sClass)) then
 				iCount -= 1;
 			endif;
+		endfor;
+		return iCount;
+	endproc;
+
+	proc int GetQueuedUpgradeCount(string p_sTribe, string p_sResult)
+		var ^CPlayer pxPlayer = ^(CGameWrap.GetClient().GetPlayer());
+		if (pxPlayer == null) then return 0; endif;
+		var ^CTechTree.CNode pxUpgrades = pxPlayer^.GetPlayerTechTree().FindNode("Actions/" + p_sTribe + "/Upgrades");
+		if (pxUpgrades == null) then return 0; endif;
+		var array int aiHashes;
+		var array string asPaths;
+		var int i, iC = pxUpgrades^.NumSubs();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var ^CTechTree.CNode pxBldg = pxUpgrades^.GetSub(i);
+			if (pxBldg == null) then continue; endif;
+			var int j, iJC = pxBldg^.NumSubs();
+			for (j = 0) cond (j < iJC) iter (j++) do
+				var ^CTechTree.CNode pxAction = pxBldg^.GetSub(j);
+				if (pxAction == null) then continue; endif;
+				if (pxAction^.GetSubValueI("check", 0) != 1) then continue; endif;
+				if (pxAction^.GetSubValue("product_name", pxAction^.GetName()) != p_sResult) then continue; endif;
+				aiHashes.AddEntry(pxAction^.GetHashValue());
+				asPaths.AddEntry("Actions/" + p_sTribe + "/Upgrades/" + pxBldg^.GetName() + "/" + pxAction^.GetName());
+			endfor;
+		endfor;
+		if (aiHashes.NumEntries() == 0) then return 0; endif;
+		var int iCount;
+		var CObjList xBldg = pxPlayer^.GetBuildings();
+		iC = xBldg.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (!xBldg[i].IsValid()) then continue; endif;
+			var ^CObj pxObj = xBldg[i].GetObj();
+			if (pxObj == null) then continue; endif;
+			var ^CAttribs pxAttr = pxObj^.GetAttribs();
+			if (pxAttr == null) then continue; endif;
+			var int iInQueue = CountQueued(pxAttr^.GetValue("ProdQueue"), aiHashes) + CountQueued(pxAttr^.GetValue("ReactorProdQueue"), aiHashes);
+			if (iInQueue == 0) then
+				var string sProcObj = pxAttr^.GetValue("CurProcessObj");
+				if (!sProcObj.IsEmpty() && pxAttr^.GetValueInt("CurProcess") > 0) then
+					if (sProcObj.Left(1) == "/") then sProcObj = sProcObj.Mid(1); endif;
+					if (asPaths.FindEntry(sProcObj) != -1) then iInQueue = 1; endif;
+				endif;
+			endif;
+			iCount += iInQueue;
+		endfor;
+		return iCount;
+	endproc;
+
+	proc int CountQueued(string p_sQueue, ref array int p_raiHashes)
+		if (p_sQueue.IsEmpty()) then return 0; endif;
+		var array string asToks;
+		p_sQueue.Split(asToks, ":", true);
+		var int iCount;
+		var int i, iC = asToks.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (asToks[i].IsEmpty()) then continue; endif;
+			if (p_raiHashes.FindEntry(asToks[i].ToInt()) != -1) then iCount++; endif;
 		endfor;
 		return iCount;
 	endproc;
