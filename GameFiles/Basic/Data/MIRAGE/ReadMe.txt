@@ -62,6 +62,7 @@ General:
  - From now on when TechTreeSteal option enabled on Server the Army Controller highlighting, audio and text message will appear when Player can enter new epoch for captured races too
  - Last selected unit stance from now on saved and restored if the unit will be ressurected after death by Tarna or shaman
  - If unit with area damage by accident attacked the neutral wild animal, it turned hostile and started attacking that unit, your other units no longer ignoring agression from hostile animal
+ - Heroes level 5 bonuses from now on works on all players to who the hero's owner is an ally but only if on Server HeroPool option is enabled
 
 Multiplayer campaign and maps with custom gameplay:
  - Fixed crash during CrashRPG and BFPW Highland maps loading
