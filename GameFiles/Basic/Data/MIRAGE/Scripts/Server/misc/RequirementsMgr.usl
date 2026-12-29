@@ -29,6 +29,27 @@ class CRequirementsMgr
 		endif;
 	endproc;
 
+	var string	m_sLayoutClass;	// ACLayoutGroup: class of the unit being produced while CheckConditionsAndPay runs CheckUnits
+
+	///ACLayoutGroup: LayoutIcons of other classes than m_sLayoutClass that the player's AC shows on level p_iLevel
+	///(sent by the client, CBasePlayer.m_sACLayoutReserved = "level,class,count;..."); 0 if no class is set
+	proc int LayoutReserved(int p_iLevel)
+		if (m_sLayoutClass.IsEmpty()) then return 0; endif;
+		var ^CBasePlayer pxBP = cast<CBasePlayer>(m_pxPlayer);
+		if (pxBP == null || pxBP^.m_sACLayoutReserved.IsEmpty()) then return 0; endif;
+		var array string asEntries;
+		pxBP^.m_sACLayoutReserved.Split(asEntries, ";", true);
+		var int iCount, i, iC = asEntries.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var array string asParts;
+			asEntries[i].Split(asParts, ",", false);
+			if (asParts.NumEntries() != 3) then continue; endif;
+			if (asParts[0].ToInt() != p_iLevel || asParts[1] == m_sLayoutClass) then continue; endif;
+			iCount += Math.Max(0, asParts[2].ToInt());
+		endfor;
+		return iCount;
+	endproc;
+
 	proc bool Update(int p_iOwner)
 		if (p_iOwner < 0) then return false; endif;
 		m_pxLevel = CSrvWrap.GetCurLevel();
@@ -406,6 +427,7 @@ class CRequirementsMgr
 			iUnitsAll += iVirtualUnitsAll;
 			iUnits += iVirtualUnits;
 		endif;
+		iUnits += LayoutReserved(p_iLevel);	// ACLayoutGroup: LayoutIcons of other classes occupy slots of this level
 
 		if (iMaxUnits <= iUnitsAll) then
 			if (!p_bMute) then
@@ -611,7 +633,16 @@ class CRequirementsMgr
 			bCheckChars = true;
 			bCheckSupply = (iLevel < 0) || CheckSupply(p_iOwner, true, p_rsPath, iLevel, "dummy", false, sReplace, (bCheckResources && bCheckTribe));
 		else
+			// ACLayoutGroup: the class of the produced unit, so that LayoutIcons of other classes count as used slots
+			begin LayoutClass;
+				var ^CTechTree.CNode pxLayoutResults = m_xTechTree.FindNode(p_rsPath + "/results");
+				if (pxLayoutResults != null && pxLayoutResults^.NumSubs() > 0) then
+					var string sLayoutPath = pxLayoutResults^.GetSub(0)^.GetValue();
+					m_sLayoutClass = sLayoutPath.Mid(sLayoutPath.FindRev('/') + 1);
+				endif;
+			end LayoutClass;
 			bCheckChars = (iLevel < 0) || CheckUnits(p_iOwner, iLevel, true, false, sReplace, (bCheckResources && bCheckTribe));
+			m_sLayoutClass.Empty();
 			bCheckSupply = true;
 		endif;
 		if (bCheckTribe && bCheckChars && bCheckResources && bCheckSupply) then
