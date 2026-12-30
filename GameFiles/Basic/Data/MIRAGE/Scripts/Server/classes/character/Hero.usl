@@ -22,6 +22,8 @@ class CHero inherit CCharacter
 
 	const int			TIMER_ASCENSION = 40094;
 	const int			TIMER_EVASION = 40105;
+	const int			TIMER_CHIEF_SHARE = 40161;
+	const real			CHIEF_SHARE_INTERVAL = 2.0;
 	export const string	TOXIC_PATH = "/Filters/Special/Upgrades/xenage/reduce_frequency";
 
 	var real		m_fHermitSelfHealVal;
@@ -37,6 +39,7 @@ class CHero inherit CCharacter
 	var vec3		m_vAir;
 	var vec3		m_vWalk;
 	var bool		m_bOnInitSkip; //Henry: HACK for multidefender hero changes at OnInit
+	var array int	m_aiChiefShared; //HeroPool: allies of the owner who also have this hero's level 5 Chief_Bonus
 
 	export constructor()
 		m_fHermitSelfHealVal = -1.0f;
@@ -52,7 +55,62 @@ class CHero inherit CCharacter
 			m_xJetpack.GetObj()^.Delete();
 		endif;
 		CNPCMgr.Get().RemoveNPC(GetOwner(), GetHandle());
+		if (m_aiChiefShared.NumEntries() > 0 && CSrvWrap.GetCurLevel() != null) then
+			ShareChiefBonus(false);
+		endif;
 	enddestructor;
+
+	//===========================================================================================
+	// HeroPool: the level 5 Chief_Bonus of a hero also works for every player who is an ally of
+	// the hero's owner in both directions. Checked every CHIEF_SHARE_INTERVAL seconds, so a player
+	// who attacks the owner or changes the relation loses it again.
+	//===========================================================================================
+	export proc void OnChiefBonus(bool p_bEnable)
+		super.OnChiefBonus(p_bEnable);
+		DeleteTimer(TIMER_CHIEF_SHARE);
+		if (p_bEnable && CMirageSrvMgr.Get().HeroPool()) then
+			CreateTimer(TIMER_CHIEF_SHARE, CGameTimeSpan.OneSecond() * CHIEF_SHARE_INTERVAL, true);
+			ShareChiefBonus(true);
+		else
+			ShareChiefBonus(false);
+		endif;
+	endproc;
+
+	proc void ShareChiefBonus(bool p_bShare)
+		var array int aiWanted;
+		var int iOwner = GetOwner();
+		var ^CLevel pxLevel = CSrvWrap.GetCurLevel();
+		if (pxLevel == null) then return; endif;
+		if (p_bShare && iOwner >= 0 && GetLevel() == 4 && CMirageSrvMgr.Get().HeroPool()) then
+			var int j, jC = CGameBase.GetMaxPlayers();
+			for (j = 0) cond (j < jC) iter (j++) do
+				if (j == iOwner) then continue; endif;
+				var ^CBasePlayer pxBP = CBasePlayer.GetPlayer(j);
+				if (pxBP == null || pxBP^.IsDead()) then continue; endif;
+				if (Math.Min(CSrvWrap.GetDiplomacyMgr().GetRelation(iOwner, j), CSrvWrap.GetDiplomacyMgr().GetRelation(j, iOwner)) != 2) then continue; endif;
+				aiWanted.AddEntry(j);
+			endfor;
+		endif;
+		var string sPath = "Filters/" + GetTribeName() + "/Upgrades/" + GetClassName() + "/Chief_Bonus";
+		var int i;
+		for (i = m_aiChiefShared.NumEntries() - 1) cond (i >= 0) iter (i--) do
+			var int iPlayer = m_aiChiefShared[i];
+			if (aiWanted.FindEntry(iPlayer) != -1) then continue; endif;
+			var ^CPlayer pxPlayer = pxLevel^.GetPlayer(iPlayer);
+			if (pxPlayer != null) then
+				pxPlayer^.GetPlayerTechTreeDef().DisableFilter(sPath);
+			endif;
+			m_aiChiefShared.DeleteEntry(i);
+		endfor;
+		var int k, kC = aiWanted.NumEntries();
+		for (k = 0) cond (k < kC) iter (k++) do
+			if (m_aiChiefShared.FindEntry(aiWanted[k]) != -1) then continue; endif;
+			var ^CPlayer pxPlayer = pxLevel^.GetPlayer(aiWanted[k]);
+			if (pxPlayer == null) then continue; endif;
+			pxPlayer^.GetPlayerTechTreeDef().EnableFilter(sPath);
+			m_aiChiefShared.AddEntry(aiWanted[k]);
+		endfor;
+	endproc;
 
 	export proc void OnInit(bool p_bLoad)
 		super.OnInit(p_bLoad);
@@ -136,7 +194,24 @@ class CHero inherit CCharacter
 
 	export proc void SetOwner(int p_iNewOwner)
 		CNPCMgr.Get().RemoveNPC(GetOwner(), GetHandle());
+		var bool bChief = GetLevel() == 4 && p_iNewOwner != GetOwner();
+		if (bChief) then
+			var ^CPlayer pxOld;
+			if (CSrvWrap.GetCurLevel() != null) then pxOld = CSrvWrap.GetCurLevel()^.GetPlayer(GetOwner()); endif;
+			if (pxOld != null) then
+				pxOld^.GetPlayerTechTreeDef().DisableFilter("Filters/" + GetTribeName() + "/Upgrades/" + GetClassName() + "/Chief_Bonus");
+			endif;
+			OnChiefBonus(false);
+		endif;
 		super.SetOwner(p_iNewOwner);
+		if (bChief) then
+			var ^CPlayer pxNew;
+			if (CSrvWrap.GetCurLevel() != null) then pxNew = CSrvWrap.GetCurLevel()^.GetPlayer(GetOwner()); endif;
+			if (pxNew != null) then
+				pxNew^.GetPlayerTechTreeDef().EnableFilter("Filters/" + GetTribeName() + "/Upgrades/" + GetClassName() + "/Chief_Bonus");
+			endif;
+			OnChiefBonus(true);
+		endif;
 		if (!CNPCMgr.Get().AddNPC(GetOwner(), GetHandle())) then
 			Delete();
 		endif;
@@ -188,6 +263,16 @@ class CHero inherit CCharacter
 				(pxArc^) << m_vAir;
 				(pxArc^) << m_vWalk;
 			endif;
+			if (iVersion >= 3) then
+				var int i, iC;
+				(pxArc^) << iC;
+				m_aiChiefShared = 0;
+				for (i = 0) cond (i < iC) iter (i++) do
+					var int iPlayer;
+					(pxArc^) << iPlayer;
+					m_aiChiefShared.AddEntry(iPlayer);
+				endfor;
+			endif;
 		else
 			super.Load(p_pxNode);
 		endif;
@@ -211,6 +296,14 @@ class CHero inherit CCharacter
 			(pxArc^) << m_bAscend;
 			(pxArc^) << m_vAir;
 			(pxArc^) << m_vWalk;
+		endif;
+		if (iVersion >= 3) then
+			var int i, iC = m_aiChiefShared.NumEntries();
+			(pxArc^) << iC;
+			for (i = 0) cond (i < iC) iter (i++) do
+				var int iPlayer = m_aiChiefShared[i];
+				(pxArc^) << iPlayer;
+			endfor;
 		endif;
 		pxN^.Close();
 		KLog.LogWarn("CArc.Save", "[CHero] Saving done");
@@ -478,6 +571,8 @@ class CHero inherit CCharacter
 				ActivateEvading(false, 0.0);
 			elseif (iTimerID == TIMER_ASCENSION) then
 				TransformationServo();
+			elseif (iTimerID == TIMER_CHIEF_SHARE) then
+				ShareChiefBonus(true);
 			else
 				super.HandleEvent(p_rxEvtPtr);
 			endif;
