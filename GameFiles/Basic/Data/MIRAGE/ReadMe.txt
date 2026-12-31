@@ -9,6 +9,7 @@ General:
  - Added color legend for range markers to unit description when selected
  - Discord integration now sends a message about the start and end of a multiplayer match to channel multiplayer_status (with a replay attached if available)
  - Various bugs in the load and save functions have been fixed, which should reduce the number of crashes when loading and saving
+ - Alarmed flag and menance anim no longer triggers due to neutral wild animals
  - Fixed various bugs in the allied unit control mode
  - Fixed a crash when changing the game type in the lobby
  - Fixed a bug that caused an overlay image to appear above the menu

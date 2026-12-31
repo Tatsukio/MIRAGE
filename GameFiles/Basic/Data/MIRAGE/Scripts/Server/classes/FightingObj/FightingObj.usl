@@ -6644,13 +6644,22 @@ class CFightingObj inherit CGameObj
 		var CObjHndl xNextTarget;
 		if (m_xPotEnemies.NumEntries() <= 0 /*AI:&&m_xPriorityList.NumEntries()<=0*/) then
 			if (xEnemies.NumEntries() == 0) then
-				if (xAlarmEnemies.NumEntries() == 0) then
+				//alarm only for an object this unit would treat as an enemy (not for passive wild animals etc., see IsAlarmTarget)
+				var CObjHndl xAlarmTarget;
+				var int iA, iAC = xAlarmEnemies.NumEntries();
+				for (iA = 0) cond (iA < iAC) iter (iA++) do
+					if (IsAlarmTarget(xAlarmEnemies[iA])) then
+						xAlarmTarget = xAlarmEnemies[iA];
+						break;
+					endif;
+				endfor;
+				if (!xAlarmTarget.IsValid()) then
 					if (p_bAlarm) then
 						SetAlarmed(false);
 					endif;
 					return false;
 				else
-					SetAlarmed(true, xAlarmEnemies[0]);
+					SetAlarmed(true, xAlarmTarget);
 					return false;
 				endif;
 			endif;
@@ -8920,6 +8929,27 @@ class CFightingObj inherit CGameObj
 				endif;
 			endif;
 		endif;
+	endproc;
+
+	///an object of the alarm list (FillEnemyList) that may alarm this unit (alarm sign, threat animation). The alarm list is
+	///every object of an enemy player and every wild animal in alarm range; SortEnemyList skips many of them as targets,
+	///so the same objects are skipped here: passive wild objects (owner -1, GetAggressive() != 1) unless they attacked this
+	///unit or fight its side, neutral / disguised / camouflaged objects, objects the owner cannot see, hidden enemies (no
+	///detector), objects in peace time
+	export proc bool IsAlarmTarget(CObjHndl p_xObj)
+		var ^CFightingObj pxObj = cast<CFightingObj>(p_xObj.GetObj());
+		if (pxObj == null) then return false; endif;
+		if (pxObj^.IsMarkedForDelete() || pxObj^.InvalidEnemy() || pxObj^.GetNeutralObject() || pxObj^.PeaceTime()) then return false; endif;
+		var ^CAttribs pxA = pxObj^.GetAttribs();
+		if (pxA != null && (pxA^.GetValueBool("active_disguise") || pxA^.GetValueBool("active_camouflage"))) then return false; endif;
+		if (pxObj^.GetEffectFlag(EFFECT_AJE_CAMOUFLAGE)) then return false; endif;
+		if (pxObj^.HidingEnemy() && !IsDetector()) then return false; endif;
+		var int iOwner = GetOwner();
+		if (iOwner > -1 && (pxObj^.GetVisibleMask() & (01b << iOwner)) == 00b) then return false; endif;
+		if (pxObj^.GetOwner() == -1) then
+			if (pxObj^.GetAggressive() != 1 && m_xPotEnemies.FindEntry(p_xObj) == -1 && !IsHostileWildAnimal(pxObj)) then return false; endif;
+		endif;
+		return true;
 	endproc;
 
 	export proc void SetThreatTask(CObjHndl p_xHndl)
