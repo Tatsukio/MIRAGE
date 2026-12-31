@@ -1422,6 +1422,11 @@ class CFightingObj inherit CGameObj
 	var int		m_iBUBurnTime;
 	var bool	m_bBUAirWeapon;
 	var CBonus	m_xBUAttackBoni;
+	var string			m_sBURiderWeapon;
+	var bool			m_bBURiderDirty;
+	var bool			m_bBURiderRanged;
+	var array string	m_asBURiderClasses;
+	var real			m_fTmpBURiderBoni;
 
 	var CFightingObj.CFireTick	m_xPrimaryFire;
 	var CFightingObj.CFireTick	m_xSecondaryFire;
@@ -10336,6 +10341,7 @@ class CFightingObj inherit CGameObj
 	export proc void OnTechTreeChange(ref CStringArray p_rasChanges)
 //		CSrvWrap.LogInfo("CaOr", GetName() + "::OnTechTreeChange(ref CTechTreeMgr.TTTFilterList)");
 		m_xTechTree = GetTechTree();
+		m_bBURiderDirty = true;
 		All4One();
 		ExamineFlags();
 		if (!m_bTechTreeInitialized) then
@@ -10468,6 +10474,21 @@ class CFightingObj inherit CGameObj
 				bUpdateRageUnit = true;
 			endif;
 		endfor;
+		if (IsBURider()) then
+			var bool bUpdate_Rider = false;
+			var string sRiderMod = "/Modifications/" + sTribe + "/CHTR";
+			var string sRiderObj = "/Objects/" + sTribe + "/CHTR/";
+			for (i = 0) cond (i < p_rasChanges.NumEntries()) iter (i++) do
+				var string sRVal = p_rasChanges[i];
+				if ((sRVal.Find(sRiderMod) != -1) || (sRiderMod.Find(sRVal) != -1) || (sRVal.Find(sRiderObj) != -1 && sRVal.Right(6) == "_bonus")) then
+					bUpdate_Rider = true;
+				endif;
+			endfor;
+			if (bUpdate_Rider) then
+				ClearDamageCache();
+				UpdateRangeNDamageInformation();
+			endif;
+		endif;
 		if (bUpdate_HP) then
 			iOps++;
 			ChangeMaxHitpoints(GetTechTreeHitpoints());
@@ -10613,6 +10634,7 @@ class CFightingObj inherit CGameObj
 		var string sWeaponM = GetSecondaryWeaponM();
 		var string sWeaponS = GetSecondaryWeaponS();
 		var string sClass = GetClassName();
+		m_fTmpBURiderBoni = 0.0;
 		if (!sWeaponL.IsEmpty()) then
 			var ^CTechTree.CNode pxWeaponL = m_xTechTree.FindNode(sWeaponL);
 			if (pxWeaponL != null) then
@@ -10745,6 +10767,10 @@ class CFightingObj inherit CGameObj
 									var ^CBuildUpWeapon pxWeapon = cast<CBuildUpWeapon>(pxTransport^.GetAdditionalBuildUp(i));
 									if (pxWeapon != null) then
 										var real fSingleDmg = pxWeapon^.GetDmg();
+										if (pxWeapon^.GetAdditionalWeapon() && pxWeapon^.GetWeapon() == m_sBURiderWeapon && IsBURider()) then
+											fSingleDmg = CalcBURiderDmg(fSingleDmg);
+											m_fTmpBURiderBoni += GetBURiderBonus();
+										endif;
 //										fRangeDmg = pxWeapon^.GetDmg();
 //										fSingleDmg *= GetTechTreeModifier("Damage", true);
 //										fSingleDmg += GetTechTreeModifier("Damage", false);
@@ -10869,6 +10895,7 @@ class CFightingObj inherit CGameObj
 		if (p_fRangeDmg > 0.0f) then
 			fTmpRangeBonus = (CalcRangeAttackBoni(p_fRangeDmg) - p_fRangeDmg);
 			fTmpRangeBonus += (CalcAttackBoni(p_fRangeDmg) - p_fRangeDmg);
+			fTmpRangeBonus += m_fTmpBURiderBoni;
 			m_fTmpRaAttackBoni = fTmpRangeBonus;
 			if (fTmpRangeBonus < p_fRangeDmg) then
 				iTmpRangeBonus = Math.Floor(fTmpRangeBonus).ToInt();
@@ -12859,6 +12886,152 @@ class CFightingObj inherit CGameObj
 	export proc void UpdateBUWeaponBoni(string p_sNode)
 		m_xBUAttackBoni.Clear();
 		AddBoni(p_sNode + "/AttackBonus", m_xBUAttackBoni);
+		m_sBURiderWeapon = p_sNode;
+		m_bBURiderDirty = true;
+		ClearDamageCache();
+	endproc;
+	
+	//========================================================================================
+	//===Infantry riders on additional build-up weapons=======================================
+	//========================================================================================
+	export static proc string GetBURiderAuraClass(string p_sRiderClass)
+		if (p_sRiderClass == "aje_arena_captain") then
+			return "aje_spearman";
+		elseif (p_sRiderClass == "aje_tyranno_char" || p_sRiderClass == "aje_trex_handler_char" || p_sRiderClass == "aje_liop_char") then
+			return "aje_archer";
+		elseif (p_sRiderClass == "seas_beast_rider") then
+			return "seas_marksman";
+		endif;
+		return "";
+	endproc;
+
+	proc bool GetBURiderClasses(string p_sWeaponNode, ref array string p_rasClasses, ref bool p_rbRanged)
+		p_rasClasses = 0;
+		p_rbRanged = true;
+		if (p_sWeaponNode.IsEmpty()) then return false; endif;
+		var string sTribe = GetTribeName();
+		if (sTribe.IsEmpty()) then return false; endif;
+		var ^CTechTree.CNode pxWeapon = m_xTechTree.FindNode(p_sWeaponNode);
+		if (pxWeapon == null) then return false; endif;
+		var ^CTechTree.CNode pxUsers = pxWeapon^.GetSub("Users");
+		if (pxUsers == null) then return false; endif;
+		var ^CTechTree.CNode pxProjectiles = pxWeapon^.GetSub("Projectile");
+		p_rbRanged = (pxProjectiles != null && pxProjectiles^.NumSubs() > 0);
+		var int i, iC = pxUsers^.NumSubs();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var string sUser = pxUsers^.GetSubValue(i);
+			if (sUser.IsEmpty()) then continue; endif;
+			if (m_xTechTree.FindNode("/Objects/" + sTribe + "/CHTR/" + sUser) == null) then continue; endif;
+			if (p_rasClasses.FindEntry(sUser) == -1) then
+				p_rasClasses.AddEntry(sUser);
+			endif;
+			var string sAura = GetBURiderAuraClass(sUser);
+			if (!sAura.IsEmpty() && p_rasClasses.FindEntry(sAura) == -1 && m_xTechTree.FindNode("/Objects/" + sTribe + "/CHTR/" + sAura) != null) then
+				p_rasClasses.AddEntry(sAura);
+			endif;
+		endfor;
+		return p_rasClasses.NumEntries() > 0;
+	endproc;
+
+	proc void CheckBURider()
+		if (!m_bBURiderDirty) then return; endif;
+		m_bBURiderDirty = false;
+		GetBURiderClasses(m_sBURiderWeapon, m_asBURiderClasses, m_bBURiderRanged);
+	endproc;
+
+	export proc bool IsBURider()
+		CheckBURider();
+		return m_asBURiderClasses.NumEntries() > 0;
+	endproc;
+
+	export proc bool IsBURiderWeapon(string p_sWeaponNode)
+		var array string asClasses;
+		var bool bRanged;
+		return GetBURiderClasses(p_sWeaponNode, asClasses, bRanged);
+	endproc;
+
+	export proc real GetBUWeaponModifier(string p_sWeaponNode, string p_sType, bool p_bRelative)
+		if (!IsBURiderWeapon(p_sWeaponNode)) then
+			return GetTechTreeModifier(p_sType, p_bRelative);
+		endif;
+		var string sPath = "/Modifications/" + GetTribeName() + "/CHTR/" + p_sType + "/tec_";
+		if (p_bRelative) then
+			return m_xTechTree.GetValueR(sPath + "rel", 1.0);
+		endif;
+		return m_xTechTree.GetValueR(sPath + "abs", 0.0);
+	endproc;
+
+	export proc real CalcBURiderRange(string p_sWeaponNode, real p_fRange)
+		var array string asClasses;
+		var bool bRanged;
+		if (!GetBURiderClasses(p_sWeaponNode, asClasses, bRanged)) then return p_fRange; endif;
+		var real fRange = p_fRange * GetBUWeaponModifier(p_sWeaponNode, "Range", true) + GetBUWeaponModifier(p_sWeaponNode, "Range", false);
+		return fRange + SumBURiderBonus(asClasses, bRanged, true);
+	endproc;
+
+	export proc real CalcBURiderDmg(real p_fDamage)
+		if (!IsBURider()) then return p_fDamage; endif;
+		var string sMod = "/Modifications/" + GetTribeName() + "/CHTR/";
+		var string sType = "melee_damage";
+		if (m_bBURiderRanged) then
+			sType = "ranged_damage";
+		endif;
+		var real fValue = p_fDamage;
+		fValue = fValue * m_xTechTree.GetValueR(sMod + sType + "/tec_rel", 1.0) + m_xTechTree.GetValueR(sMod + sType + "/tec_abs", 0.0);
+		fValue = fValue * m_xTechTree.GetValueR(sMod + "Damage/tec_rel", 1.0) + m_xTechTree.GetValueR(sMod + "Damage/tec_abs", 0.0);
+		return fValue;
+	endproc;
+
+	export proc real GetBURiderBonus()
+		if (!IsBURider()) then return 0.0; endif;
+		return SumBURiderBonus(m_asBURiderClasses, m_bBURiderRanged, false);
+	endproc;
+
+	proc real SumBURiderBonus(ref array string p_rasClasses, bool p_bRanged, bool p_bRange)
+		var string sTribe = GetTribeName();
+		var array string asNames;
+		var array real afValues;
+		var int i, iC = p_rasClasses.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var string sPath = "/Objects/" + sTribe + "/CHTR/" + p_rasClasses[i];
+			var ^CTechTree.CNode pxClass = m_xTechTree.FindNode(sPath);
+			if (pxClass == null) then continue; endif;
+			var int k, kC = pxClass^.NumSubs();
+			for (k = 0) cond (k < kC) iter (k++) do
+				var ^CTechTree.CNode pxSub = pxClass^.GetSub(k);
+				if (pxSub == null) then continue; endif;
+				var string sName = pxSub^.GetName();
+				if (sName.Right(6) != "_bonus") then continue; endif;
+				var string sBonus = sName;
+				sBonus.Replace("_bonus", "");
+				if (p_bRange) then
+					if (sBonus.Find("range") < 0 || sBonus.Find("rangedamage") >= 0 || sBonus.Find("rangeddefense") >= 0) then continue; endif;
+				elseif (sBonus.Find("bldgdamage") >= 0) then
+					continue;
+				elseif (sBonus.Find("rangedamage") >= 0) then
+					if (!p_bRanged) then continue; endif;
+				elseif (sBonus.Find("meleedamage") >= 0) then
+					if (p_bRanged) then continue; endif;
+				elseif (sBonus.Find("damage") < 0) then
+					continue;
+				endif;
+				var int iVal = m_xTechTree.GetValueI(sPath + "/" + sName, -1);
+				if (iVal <= 0) then continue; endif;
+				var int iIdx = asNames.FindEntry(sName);
+				if (iIdx == -1) then
+					asNames.AddEntry(sName);
+					afValues.AddEntry(iVal.ToReal());
+				elseif (afValues[iIdx] < iVal.ToReal()) then
+					afValues[iIdx] = iVal.ToReal();
+				endif;
+			endfor;
+		endfor;
+		var real fSum;
+		iC = afValues.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			fSum += afValues[i];
+		endfor;
+		return fSum;
 	endproc;
 
 	//========================================================================================
@@ -13622,7 +13795,8 @@ class CFightingObj inherit CGameObj
 		else
 //			if (cast<CCharacter>(this) != null && (cast<CCharacter>(this)^.GetTransportObj().IsValid() || cast<CCharacter>(this)^.GetOnWall())) then return 0.0f; endif;
 			var real fDmg;
-			fDmg =/*p_fFactor * */((p_pxEnemy^.AddTemporaryAttackBoni(p_pxEnemy^.GetBUDmg()) + (p_pxEnemy^.AddTemporaryRangedAttackBoni(p_pxEnemy^.GetBUDmg()) - p_pxEnemy^.GetBUDmg()))
+			var real fBUDmg = p_pxEnemy^.CalcBURiderDmg(p_pxEnemy^.GetBUDmg()); //infantry riders get the CHTR damage modifiers and aura bonuses
+			fDmg =/*p_fFactor * */((p_pxEnemy^.AddTemporaryAttackBoni(fBUDmg) + (p_pxEnemy^.AddTemporaryRangedAttackBoni(fBUDmg) - fBUDmg) + p_pxEnemy^.GetBURiderBonus())
 				* (1.0 + (p_pxEnemy^.GetBUAttackBoni().GetBonus(GetType().AsString(), GetClassName()) / 100.0)))
 			* p_pxEnemy^.GetTechTreeModifier("Damage_" + GetType().AsString(), true) + p_pxEnemy^.GetTechTreeModifier("Damage_" + GetType().AsString(), false);
 			if (GetType() == "BLDG") then
@@ -13692,7 +13866,8 @@ class CFightingObj inherit CGameObj
 			fDamage = m_xDmgCache.m_fBUDExtra;
 		else
 			var real fDmg;
-			fDmg =/*p_fFactor * */((p_pxEnemy^.AddTemporaryAttackBoni(p_pxEnemy^.GetBUDmg()) + (p_pxEnemy^.AddTemporaryRangedAttackBoni(p_pxEnemy^.GetBUDmg()) - p_pxEnemy^.GetBUDmg()))
+			var real fBUDmg = p_pxEnemy^.CalcBURiderDmg(p_pxEnemy^.GetBUDmg()); //infantry riders get the CHTR damage modifiers and aura bonuses
+			fDmg =/*p_fFactor * */((p_pxEnemy^.AddTemporaryAttackBoni(fBUDmg) + (p_pxEnemy^.AddTemporaryRangedAttackBoni(fBUDmg) - fBUDmg) + p_pxEnemy^.GetBURiderBonus())
 				* (1.0 + (p_pxEnemy^.GetBUAttackBoni().GetBonus(GetType().AsString(), GetClassName()) / 100.0)))
 			* p_pxEnemy^.GetTechTreeModifier("Damage_" + GetType().AsString(), true) + p_pxEnemy^.GetTechTreeModifier("Damage_" + GetType().AsString(), false);
 			if (GetType() == "BLDG") then
