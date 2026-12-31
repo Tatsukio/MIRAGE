@@ -64,6 +64,7 @@ General:
  - Last selected unit stance from now on saved and restored if the unit will be ressurected after death by Tarna or shaman
  - If unit with area damage by accident attacked the neutral wild animal, it turned hostile and started attacking that unit, your other units no longer ignoring agression from hostile animal
  - Heroes level 5 bonuses from now on works on all players to who the hero's owner is an ally but only if on Server HeroPool option is enabled
+ - Infantry animal riders weapons from now on affected by heroes, artifacts and aura buffs
 
 Multiplayer campaign and maps with custom gameplay:
  - Fixed crash during CrashRPG and BFPW Highland maps loading
