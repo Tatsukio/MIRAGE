@@ -1,192 +1,208 @@
 Change Log:
 
 MIRAGE 2.6.8
-------------------
-
-General:
- - New feature added - army controller layout groups, allows you to define up to 10 groups, created units will initially occupy the specified slots in the army controller
- - The loading speed of the lobby and editor has been increased by 3 times thanks to script caching (but the first launch on PC will still take the same amount of time as before due to the cache creation)
- - Added color legend for range markers to unit description when selected
- - Discord integration now sends a message about the start and end of a multiplayer match to channel multiplayer_status (with a replay attached if available)
- - Various bugs in the load and save functions have been fixed, which should reduce the number of crashes when loading and saving
- - Alarmed flag and menance anim no longer triggers due to neutral wild animals
- - Fixed various bugs in the allied unit control mode
- - Fixed a crash when changing the game type in the lobby
- - Fixed a bug that caused an overlay image to appear above the menu
- - Fixed abandon game button not working after retry match
- - Fixed phantom mode player state not being reset between matches
- - Fixed game menu not opening in spectator (lurker) mode
- - Fixed freezing on in match menu opening menu if screen resolution was not 2560x1440
- - Fixed missing eighth player name in the statistics window - timeline tab
- - Fixed a bug with the build cursor that disappears if allied buildup option was disabled
- - Fixed a bug where a unit queued at an unbuilt SEAS or dustriders port was showing production progress same as that ports construction progress
- - Fixed a bug which was displaying incorrect wild animal's nest HealthBar color if the nest was respawned after death on non aggressive animal nests with aggressive animals in it
- - Fixed a bug where the corpse vanishing effect worked correctly only at zero world coordinates
- - Fixed a bug that caused lobby settings to reset every time the map changed and other lobby bugs
- - Fixed a bug which was leaving a building corpse parts after the main building part decayed or was harvested on modular buildings
- - Fixed issue when Buildup turrets wont detect enemy near its owner unit, even if the enemy very close to it and not attack enemy as result
- - Fixed bug that were resetting GameSpeed to 1.0000 after Seqeunce end
- - Fixed bug with prodcution building doors animation playing when unit spawned through script in that building
- - Ships now take down their sails when they are idle
- - Chat window has been increased and now uses multiline
- - Added chat player colors to the recipient selection dropdown menu (in match only)
- - Added multiplayer campaign and custom maps sorting in map list
- - Map names highlighting and name prefixes being removed
- - Fixed incorrect description of Anti-Pause Mirage Server Option in Russian Localization
- - Added player handicap(HP) option for Custom map control options
- - Custom map system parameters customization expanded. Player parameters are from now on can be applied only to exact Player
- - Predefined map server settings Node have been integrated into new Custom map UI system
- - Single and Multiplayer campaign relation system has been improved. Players cant attack other neutral player if they are both in the same team from now on
- - Added new decorative citizens for Holy city setting
- - Preview AI player names on Loading screen from now on translated
- - Shortcut fixes for various units of all tribes
- - Player Names are colored in the currently selected player color when message is being sent in lobby chat from now on
- - The pre-lobby window height has been increased
- - Newly respawned nest from now on inherits from parent's nest the count of how many times full breed of animals will be spawned, before this count was infinity for respawned nests
- - Aggressive water animals count in nests are no longer infinity, if the max respawn count is infinity then only 2 times all animals will be respawned
- - Flowerpot of insanity skull bonus effect from now on displayed in unit info window. Affects only enemy units. Works both for owner and allied players
- - Bony amulet melee defense bonus against animal class attacker from now on displayed in weapon description window
- - Skipping sequence is not allowed in multiplayer from now on
- - Added missing text lines in localization files. Translated untranslated English text to Locale language, fixed bugs
- - Group numbers above units are now removed when the selection is cleared
- - Fixed a script error on maps that have item restrictions but no hero restrictions
- - Units can no longer carry more than one item after they dropped an item
- - Units no longer get stuck when the item they want to pick up or drop disappear
- - Fixed possible script errors when a unit was removed while entering a bunker or delivering resources
- - The interval for audio messages about resources has been increased to 60 seconds
- - Stats decreasing auras from now on work on world animals
- - Added skull cost and resource gain displaying in trade buildings
- - Translations for all quotes added
- - Allies from now on can see what artifact the allied player's unit is carrying right now
- - If UnitSupplies is enbled on Server from now on each building which were increasing the supply limit will show how much supplies it will increase
- - Host ProfileName from now on displayed next to IP adress in IP adress history
- - From now on when TechTreeSteal option enabled on Server the Army Controller highlighting, audio and text message will appear when Player can enter new epoch for captured races too
- - Last selected unit stance from now on saved and restored if the unit will be ressurected after death by Tarna or shaman
- - If unit with area damage by accident attacked the neutral wild animal, it turned hostile and started attacking that unit, your other units no longer ignoring agression from hostile animal
- - Heroes level 5 bonuses from now on works on all players to who the hero's owner is an ally but only if on Server HeroPool option is enabled
- - Infantry animal riders weapons from now on affected by heroes, artifacts and aura buffs
-
-Multiplayer campaign and maps with custom gameplay:
- - Fixed crash during CrashRPG and BFPW Highland maps loading
- - Fixed human player server disconnection while AI player's behavior changes during game
- - Fixed some errors which were not applying customSettings for custom maps
- - Fixed issue when in multiplayer campaign it was possible to set MaxPlayers value higher than any map in list had
- - Ally control available on missions 5, 11, 16 and B42
- - On CrashRPG Map Host Difficulty default value is 9 from now on
- - Disabled revealing for remaining player units after all HQ's are destroyed for Multiplayer Campaign mode
- - CrashRPG SEAS HQ are no longer invulnerable
- - Villains from now on cant pickup artifacts
-
-Campaign maps:
- - Fixed a bug that prevented boosterpack missions from being started
- - Added LoadScreen music for Tutorial, Devil's Advocate, Cold Day in Hell and in Operation Neptune
- - Fixed Mission 1: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
- - Fixed Mission 2: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
- - Fixed Mission 4: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
- - Fixed Mission 6: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
- - Fixed Mission 7: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
- - Fixed Mission 13: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
- - Fixed Mission 14: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
- - Fixed Mission B4-1: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
- - Fixed Mission B4-2: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
- - Fixed Mission B4-3: Temporarily disabled sequence "recreation" trigger nodes which were causing issues
- - Fixed Mission B4-3: in the seas version fixed text in dialog scene, where dustrider was still referring to SEAS as "Pirates"
- - Pirate captain from now on will have saber instead of sword in missions 5,6,7,B42,B43
- - Telescope tower ruins from now on Update its description and start playing animation when finished repairing
-
-Heroes:
- - Fixed missing zeppelin in Larry, Barry and Harry building menus
-
-Dustriders:
- - Shaman will play unique voicelines when using abilities
- - Fixed default dustriders 10000 points presets that would cause all units and resources to be removed after loading
- - Floating harbour's turtles from now on playing death animation when harbour is destroyed
- - Shaman termites no longer use up the cooldown without effect when the shaman has to walk again to reach the target
- - Reworked behavior of the ankylosaurus catapult velociraptor dino ammo, they became smarter
- - Added proper building limit for animal farms
-
-Dragon Clan:
- - Fixed a bug that would hide units around smokebomber even if smokebomber was in a transport
- - Fixed a bug where hidden by smokebomber units would no longer be hidden after loading a save
- - Flying units can no longer be hidden by smokebomber
- - Increasing paddy and bamboofarm capacity by 2 workers on age 6 now requires researching an upgrade at headquarters
- - Fixed a bug because of which the mortar tower's selection circle was missing
- - Harvester will play unique voicelines when attacking
- - Water turret's ghost from now on has turret
- - Fixed dilophosaurus nest and palisade wall disappearing from build menu under certain conditions
- - Fixed incorrect rotation of turret and pterodactyl for rocket ramp while playing death animation
- - Fixed spawn of addons while the epoch 6 was researched on still unbuilded fireplace
- - Seismosaurus enchain can no longer be used on units currently performing a jetpack jump or using ladders
- - Pirate ship from now on has build shortcut
- - Large tower from now on has build shortcut
- - The unit now turns towards the fireworks after placing them
-
-Norsemen:
- - Increasing cornfield capacity by 2 workers on age 6 now requires researching an upgrade at headquarters
- - Fixed workers pannier incorrect position
- - Fixed spawn of addons while the epoch 6 was researched on still unbuilded fireplace
- - Druid will play unique voicelines when using abilities
- - Warriors will play unique voicelines when using jetpack
- - Stone guardian from now on has build shortcut
-
-SEAS:
- - New animations added: jail buildup, lab buildup, big tent buildup
- - Jail model now has all the necessary links and selection volume
- - New models added: rally point and harbour rally point
- - New buildings textures for jungle setting added
- - Fixed a bug that caused parasite effects to never end
- - Fixed unit and upgrades order in jail, fixed jail pos in build menu
- - Seas scorpion HP during the build procces reduced to 7000
- - Seas scorpion skulls during the build process reduced to 250
- - Taslow machine now correctly appears when Taslow reaches tier 4 instead of incorrectly requiring him to be tier 5
- - Fixed bug when unupgraded bunker were showing alarm sign when the enemy unit was nearby
- - Fixed spawn of addons while the epoch 6 was researched on still unbuilded fireplace
- - Seas carrier autoattack from now on works properly
- - MGwalker from now on has build shortcut
- - Mobile suit 2 hidden passive abilities are from now on work correctly and requiring an upgrades to be invented in garage, similiar like for dragon clan archer multishot
- - Added reactor core for steelwork
- - Added speed aura for warrior on level 3 and higher. Requires researching an upgrade in hospital
-
-AI:
- - Fixed a bug that prevented Norsemen AI from using corn fields.
- - Fixed a bug that prevented Dragon Clan AI from lock picking gates.
- - Fixed a bug that prevented AI from attacking Dragon Clan minelayers.
- - Fixed a bug that allowed Dragon Clan AI to mining unbuilt buildings
- - Fixed a bug that made AI sometimes build telescope tower ruins instead of normal telescope tower
- - Fixed a bug where AI units on an island would try to attack an enemy on another island, causing the units to remain on the shore.
- - You can ask AI player for help by writing "help" or "Help" in the dm or allies chat
- - AI players can read group chats from now on
- - AI players can no longer produce seas_hovercraft on non water maps
- - Dustrider AI players can no longer produce brachiosaurus ladder
- - Fixed AI scouts and oracle scouting reporting a failure as success, so scouting continues or stops correctly
- - Fixed AI stopping skull collecting at the worker limit
- - AI now searches the whole intended area for skulls and animal food, not only the closest ring around the base
- - AI workers no longer give up animal food because of peaceful animals nearby
- - AI tornado and quicksand now count the enemies around the chosen target when deciding where to cast
- - Fixed Medium and Hard AI never getting their wall building resource bonus
- - AI suicide attacks now look at all suitable units, not only the first one
-
-SDK:
- - "Export to .obj" button will also export objects AABBs as separate .obj file from now on
- - Fixed NewStickerMessage(NWTK) trigger issue. It wasnt loading up in user interface general game messages, only Help Messages. Now both available
- - Model viewer/exporter added as standalone app to Paraworld\Tools\GSF Viewer
- - pirate_captain buildup from now on skipped fro ninigi_warrior in various triggers
-
-Launcher:
- - Version changed to .NET 10.0
- - The launcher has been completely refactored
- - CFGEditor rewritten to c#
- - The message about necessary but missing addons is now more informative
- - Pop-up windows are now translated when you change the language
- - LauncherDB.xml is divided into two separate Settings.json and Locale.json files
- - Launcher music can be disabled via Settings.json file with bMusicOnStartup bool
- - DiscordStatus launch can be disabled via Settings.json file with bEnableDiscordStatus bool
- - If the selected localization has no translated videos, a warning will be displayed
- - Restoring game settings also restores the launcher settings now
- - Added shadows for text as in the game itself
- - Log messages are now also broadcast to the UDP port from Settings.json
- - .info "excludes" tag support added
- - Various fixes
+│
+├── General
+│   ├── Changes
+│   │   ├── Added a new feature: Army Controller layout groups, allowing you to define up to 10 groups where newly created units will initially occupy the specified slots.
+│   │   ├── Added a color legend for range markers to unit descriptions when selected.
+│   │   ├── Added skull cost and resource gain displays in trade buildings.
+│   │   ├── Added a player handicap (HP) option for Custom Map control settings.
+│   │   ├── Added multiplayer campaign and custom map sorting in the map list, along with map name highlighting and prefix removal.
+│   │   ├── Added chat player colors to the recipient selection dropdown menu (in-match only).
+│   │   ├── Added new decorative citizens for the Holy City setting.
+│   │   ├── Added translations for all quotes and missing localization lines, and fixed existing translation issues.
+│   │   ├── Discord integration now sends a message about the start and end of a multiplayer match to the multiplayer_status channel (with a replay attached if available).
+│   │   ├── Host profile names are now displayed next to IP addresses in the IP address history.
+│   │   ├── If the UnitSupplies option is enabled on the server, each building that increases the supply limit will now display the exact amount it adds.
+│   │   ├── When the TechTreeSteal option is enabled on the server, Army Controller highlighting, audio, and text notifications will now also appear when the player can advance to a new epoch for captured tribes.
+│   │   ├── The Flowerpot of Insanity skull bonus effect is now displayed in the unit info window (affects enemy units only; works for both the owner and allied players).
+│   │   ├── The Bony Amulet melee defense bonus against animal-class attackers is now displayed in the weapon description window.
+│   │   ├── Increased lobby and editor loading speeds by 3x thanks to script caching (the first launch on a PC will still take the usual amount of time due to cache creation).
+│   │   ├── Expanded custom map system parameter customization; player parameters can now be applied exclusively to a specific player.
+│   │   ├── Integrated the predefined map server settings node into the new Custom Map UI system.
+│   │   ├── Improved the single-player and multiplayer campaign relation system: players can no longer attack neutral players if both are on the same team.
+│   │   ├── Increased the chat window size and enabled multiline support.
+│   │   ├── Increased the pre-lobby window height.
+│   │   ├── Increased the interval between audio notifications about resources to 60 seconds.
+│   │   ├── Preview AI player names on the loading screen are now translated.
+│   │   ├── Player names in lobby chat are now colored in their currently selected player color.
+│   │   ├── Group numbers above units are now removed when the selection is cleared.
+│   │   ├── Ships now lower their sails when idle.
+│   │   ├── Allies can now see which artifact an allied unit is currently carrying.
+│   │   ├── Skipping cutscenes/sequences is no longer allowed in multiplayer.
+│   │   ├── The last selected unit stance is now saved and restored if the unit is resurrected by Tarna or a Shaman.
+│   │   ├── If a unit with area damage accidentally hits a neutral wild animal and turns it hostile, your other units will no longer ignore aggression from that animal.
+│   │   ├── Stat-decreasing auras now affect wild animals.
+│   │   ├── Level 5 hero bonuses now apply to all allies of the hero's owner, provided the HeroPool option is enabled on the server.
+│   │   ├── Infantry animal riders' weapons are now affected by hero, artifact, and aura buffs.
+│   │   ├── Newly respawned animal nests now inherit the maximum full-breed spawn count from their parent nest (previously, respawned nests had infinite spawns).
+│   │   └── Aggressive water animals in nests no longer have infinite spawns; if the max respawn count is set to infinite, all animals will only respawn 2 times.
+│   │
+│   └── Bug Fixes
+│       ├── Fixed various bugs in the save and load functions, reducing crashes.
+│       ├── Fixed a crash when changing the game type in the lobby.
+│       ├── Fixed a bug that caused lobby settings to reset every time the map changed, along with other lobby issues.
+│       ├── Fixed freezing when opening the in-match menu on screen resolutions other than 2560x1440.
+│       ├── Fixed the game menu not opening in spectator (lurker) mode.
+│       ├── Fixed the "Abandon Game" button not working after retrying a match.
+│       ├── Fixed phantom mode player state not resetting between matches.
+│       ├── Fixed a bug that caused an overlay image to appear above the menu.
+│       ├── Fixed the missing eighth player's name in the Timeline tab of the statistics window.
+│       ├── Fixed an incorrect description of the Anti-Pause Mirage server option in the Russian localization.
+│       ├── Fixed various bugs in the allied unit control mode.
+│       ├── Fixed a bug where the build cursor disappeared if the allied buildup option was disabled.
+│       ├── Fixed a bug where a unit queued at an unbuilt SEAS or Dustriders port displayed the port's construction progress instead of unit production progress.
+│       ├── Fixed an issue where buildup turrets failed to detect or attack enemies very close to their owner unit.
+│       ├── Fixed a bug leaving leftover building debris after the main part of a modular building decayed or was harvested.
+│       ├── Fixed a bug where production building door animations played when a unit was spawned inside via a script.
+│       ├── Fixed a bug where the corpse vanishing effect only worked properly at zero world coordinates (0, 0, 0).
+│       ├── Fixed an incorrect health bar color on respawned non-aggressive animal nests containing aggressive animals.
+│       ├── Alarmed flags and menace animations no longer trigger due to neutral wild animals.
+│       ├── Fixed a bug that reset GameSpeed to 1.0000 after a sequence ended.
+│       ├── Fixed a script error on maps with item restrictions but no hero restrictions.
+│       ├── Fixed possible script errors when a unit was removed while entering a bunker or delivering resources.
+│       ├── Fixed a bug allowing units to carry more than one item after dropping one.
+│       ├── Fixed units getting stuck if an item they were trying to pick up or drop disappeared.
+│       └── Fixed hotkeys/shortcuts for various units across all tribes.
+│
+├── Multiplayer Campaign & Custom Gameplay Maps
+│   ├── Changes
+│   │   ├── Enabled ally control on Missions 5, 11, 16, and B4-2.
+│   │   ├── Set the default Host Difficulty value on the CrashRPG map to 9.
+│   │   ├── Disabled map revealing for remaining player units after all HQs are destroyed in Multiplayer Campaign mode.
+│   │   ├── CrashRPG SEAS HQs are no longer invulnerable.
+│   │   └── Villains can no longer pick up artifacts.
+│   │
+│   └── Bug Fixes
+│       ├── Fixed a crash when loading the CrashRPG and BFPW Highland maps.
+│       ├── Fixed human players disconnecting from the server when an AI player's behavior changed mid-game.
+│       ├── Fixed errors preventing customSettings from being applied on custom maps.
+│       └── Fixed an issue in multiplayer campaigns that allowed setting MaxPlayers higher than any map in the list supported.
+│
+├── Campaign Maps
+│   ├── Changes
+│   │   ├── Added loading screen music for the Tutorial, Devil's Advocate, Cold Day in Hell, and Operation Neptune.
+│   │   ├── Equipped the Pirate Captain with a saber instead of a sword in Missions 5, 6, 7, B4-2, and B4-3.
+│   │   └── Telescope Tower ruins now update their description and begin playing their animation once repairs are complete.
+│   │
+│   └── Bug Fixes
+│       ├── Fixed the inability to kill animals
+│       ├── Fixed one of the bugs that caused a crash when saving (PEST-Control needed)
+│       ├── Fixed a bug that prevented booster pack missions from starting.
+│       ├── Missions 1, 2, 4, 6, 7, 13, 14, B4-1, B4-2, and B4-3: Temporarily disabled sequence "recreation" trigger nodes that were causing issues.
+│       └── Mission B4-3 (SEAS version): Fixed dialog text where a Dustrider still referred to SEAS as "Pirates".
+│
+├── Heroes
+│   └── Bug Fixes
+│       └── Fixed the missing Zeppelin in Larry, Barry, and Harry's building menus.
+│
+├── Dustriders
+│   ├── Changes
+│   │   ├── Shamans now play unique voicelines when using abilities.
+│   │   ├── Floating Harbour turtles now play their death animation when the harbour is destroyed.
+│   │   ├── Reworked the behavior of the Ankylosaurus catapult's Velociraptor ammo to make them smarter.
+│   │   └── Added a proper building limit for animal farms.
+│   │
+│   └── Bug Fixes
+│       ├── Fixed default Dustriders 10,000-point presets removing all units and resources after loading.
+│       └── Shaman termites no longer trigger their cooldown without effect if the Shaman has to walk again to reach the target.
+│
+├── Dragon Clan
+│   ├── Changes
+│   │   ├── Increasing Paddy and Bamboo Farm capacity by 2 workers in Epoch 6 now requires researching an upgrade at the Headquarters.
+│   │   ├── Harvesters now play unique voicelines when attacking.
+│   │   ├── Added build shortcuts for the Pirate Ship and Large Tower.
+│   │   ├── Units now turn toward fireworks after placing them.
+│   │   ├── Flying units can no longer be hidden by the Smokebomber.
+│   │   ├── Seismosaurus Enchain can no longer be used on units currently performing a jetpack jump or using ladders.
+│   │   └── The Water Turret's placement ghost now displays its turret.
+│   │
+│   └── Bug Fixes
+│       ├── Fixed a bug that hid units around a Smokebomber even while the Smokebomber was inside a transport.
+│       ├── Fixed a bug where units hidden by a Smokebomber became visible after loading a save.
+│       ├── Fixed a bug causing the Mortar Tower's selection circle to go missing.
+│       ├── Fixed the Dilophosaurus Nest and Palisade Wall disappearing from the build menu under certain conditions.
+│       ├── Fixed incorrect turret and pterodactyl rotation on the Rocket Ramp during its death animation.
+│       └── Fixed addons spawning when Epoch 6 was researched while a Fireplace was still unbuilt.
+│
+├── Norsemen
+│   ├── Changes
+│   │   ├── Increasing Cornfield capacity by 2 workers in Epoch 6 now requires researching an upgrade at the Headquarters.
+│   │   ├── Druids now play unique voicelines when using abilities.
+│   │   ├── Warriors now play unique voicelines when using the jetpack.
+│   │   └── Added a build shortcut for the Stone Guardian.
+│   │
+│   └── Bug Fixes
+│       ├── Fixed the incorrect position of workers' panniers.
+│       └── Fixed addons spawning when Epoch 6 was researched while a Fireplace was still unbuilt.
+│
+├── SEAS
+│   ├── Changes
+│   │   ├── Added new buildup animations for the Jail, Lab, and Big Tent.
+│   │   ├── Added new models for the Rally Point and Harbour Rally Point.
+│   │   ├── Added new building textures for the Jungle setting.
+│   │   ├── Added a Reactor Core for the Steelwork.
+│   │   ├── Added a speed aura for Warriors at level 3 and higher (requires researching an upgrade in the Hospital).
+│   │   ├── Added a build shortcut for the MG Walker.
+│   │   ├── Reduced SEAS Scorpion HP during construction to 7,000 and skull cost to 250.
+│   │   ├── Mobile Suit 2's hidden passive abilities now work properly and require researching upgrades in the Garage (similar to Dragon Clan Archer multishot).
+│   │   └── The Jail model now includes all necessary attachment links and selection volume.
+│   │
+│   └── Bug Fixes
+│       ├── Fixed a bug causing parasite effects to last forever.
+│       ├── Fixed unit and upgrade ordering in the Jail, as well as the Jail's position in the build menu.
+│       ├── Taslow's Machine now properly unlocks when Taslow reaches Tier 4 instead of Tier 5.
+│       ├── Fixed a bug where unupgraded bunkers displayed an alarm sign when an enemy unit was nearby.
+│       ├── Fixed addons spawning when Epoch 6 was researched while a Fireplace was still unbuilt.
+│       └── Fixed SEAS Carrier auto-attack behavior.
+│
+├── AI
+│   ├── Changes
+│   │   ├── You can now ask an AI player for help by typing "help" or "Help" in direct messages or allied chat.
+│   │   ├── AI players can now read group chats.
+│   │   ├── AI players can no longer produce seas_hovercraft on maps without water.
+│   │   ├── Dustrider AI players can no longer produce the Brachiosaurus Ladder.
+│   │   ├── AI now searches the entire intended area for skulls and animal food rather than just the closest ring around its base.
+│   │   ├── AI workers no longer abandon animal food when peaceful animals are nearby.
+│   │   ├── AI Tornado and Quicksand abilities now count enemies around the chosen target when deciding where to cast.
+│   │   └── AI suicide attacks now evaluate all suitable units rather than only the first one.
+│   │
+│   └── Bug Fixes
+│       ├── Fixed a bug preventing Norsemen AI from using Cornfields.
+│       ├── Fixed a bug preventing Dragon Clan AI from lockpicking gates.
+│       ├── Fixed a bug preventing AI from attacking Dragon Clan Minelayers.
+│       ├── Fixed a bug allowing Dragon Clan AI to mine unbuilt buildings.
+│       ├── Fixed a bug causing AI to occasionally build Telescope Tower ruins instead of functional Telescope Towers.
+│       ├── Fixed a bug where AI units on an island tried to attack enemies on another island, leaving them stuck on the shore.
+│       ├── Fixed AI scouts and Oracle scouting reporting failures as successes, ensuring scouting continues or stops properly.
+│       ├── Fixed AI stopping skull collection upon reaching the worker limit.
+│       └── Fixed Medium and Hard AI never receiving their wall-building resource bonus.
+│
+├── SDK
+│   ├── Changes
+│   │   ├── Added a standalone Model Viewer/Exporter application in Paraworld\Tools\GSF Viewer.
+│   │   ├── The "Export to .obj" button now also exports object AABBs as a separate .obj file.
+│   │   └── pirate_captain buildup is now skipped for ninigi_warrior in various triggers.
+│   │
+│   └── Bug Fixes
+│       └── Fixed an issue with the NewStickerMessage (NWTK) trigger where messages only loaded in Help Messages instead of general in-game UI messages; both are now supported.
+│
+└── Launcher
+    └── Changes
+        ├── Completely refactored the launcher and upgraded the framework to .NET 10.0.
+        ├── Rewrote CFGEditor in C#.
+        ├── Split LauncherDB.xml into two separate files: Settings.json and Locale.json.
+        ├── Launcher music can now be disabled in Settings.json via the bMusicOnStartup boolean.
+        ├── Discord Status launch can now be disabled in Settings.json via the bEnableDiscordStatus boolean.
+        ├── Log messages are now also broadcast to the UDP port specified in Settings.json.
+        ├── Added support for the .info "excludes" tag.
+        ├── Added text drop shadows to match the in-game UI style.
+        ├── Pop-up windows are now properly translated when changing the language.
+        ├── Improved the missing addons notification to be more informative.
+        ├── Added a warning message if the selected localization lacks translated videos.
+        ├── Restoring default game settings now also restores launcher settings.
+        └── Included various minor fixes.
 
 MIRAGE 2.6.7
 ------------------
