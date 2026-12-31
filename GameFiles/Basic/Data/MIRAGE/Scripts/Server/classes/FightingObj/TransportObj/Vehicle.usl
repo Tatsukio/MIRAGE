@@ -1320,8 +1320,10 @@ endclass;
 class CSmokeThrower inherit CVehicle
 
 	const real	SMOKE_RADIUS = 30.0;
+	const int	TIMER_SMOKE_CHECK = 40263;	//MIRAGE: re-checks every second who may be hidden (flyers landing / taking off)
 
 	var array CFourCC	m_axHidingTypes;
+	var CObjList		m_xHidden;	//MIRAGE: the units of m_xRegionObjects this smoke thrower hides now. Not saved: the smoker flags aren't saved either, so after loading it starts empty and hides them again
 
 	export constructor()
 		m_axHidingTypes = 3;
@@ -1342,27 +1344,74 @@ class CSmokeThrower inherit CVehicle
 		if (pxFO^.GetClassName() == GetClassName()) then return false; endif;
 		if (pxFO^.GetClassName().Find("_zeppelin") != -1) then return false; endif;
 		m_xRegionObjects.Include(p_xHndl);
-//		if (!GetTransportObj().IsValid()) then
-		pxFO^.SetEffectFlag(CFightingObj.EFFECT_SMOKER_INVIS, true);
-//		endif;
-		//pxFO^.AddRangedBuff("is_invisible");
+		UpdateHidden();
 		return true;
 	endproc;
 
 	proc bool OnObjRem(CObjHndl p_xHndl)
-//		if (GetHandle() == p_xHndl) then return false; endif;
 		if (m_xRegionObjects.FindEntry(p_xHndl) == -1) then return false; endif;
 		m_xRegionObjects.RemEntry(p_xHndl);
-//		if (!GetTransportObj().IsValid()) then
-		var ^CFightingObj pxFO = cast<CFightingObj>(p_xHndl.GetObj());
-		if (pxFO != null) then
-			pxFO^.SetEffectFlag(CFightingObj.EFFECT_SMOKER_INVIS, false);
-//				if (!pxFO^.GetCamouflage()) then
-					//pxFO^.RemoveRangedBuff("is_invisible");
-//				endif;
-		endif;
-//		endif;
+		UpdateHidden();
 		return true;
+	endproc;
+
+	///////
+	//	MIRAGE: may the smoke hide p_pxFO now? Not while the smoke thrower itself is in a transport (the region moves
+	//	with the transport), and flying units only when they hover near the ground or have landed (lower than
+	//	CFlyerCtrl's "landed" height, 2.5 m above ground or water).
+	///////
+	proc bool CanHideNow(^CFightingObj p_pxFO)
+		if (p_pxFO == null || m_bToBeDeleted) then return false; endif;
+		if (GetTransportObj().IsValid()) then return false; endif;
+		if (p_pxFO^.IsFlyingUnit() && !CFlyerCtrl.Get().IsLanded(p_pxFO)) then return false; endif;
+		return true;
+	endproc;
+
+	///////
+	//	MIRAGE: sets EFFECT_SMOKER_INVIS (counted per smoker) on the region units that CanHideNow allows and removes
+	//	it from the others. Called on enter / leave, transport changes and by the 1 s timer.
+	///////
+	proc void UpdateHidden()
+		var int i;
+		for (i = m_xHidden.NumEntries() - 1) cond (i >= 0) iter (i--) do
+			var CObjHndl xH = m_xHidden[i];
+			var ^CFightingObj pxFO = cast<CFightingObj>(xH.GetObj());
+			if (pxFO == null) then
+				m_xHidden.DeleteEntry(i);
+			elseif (m_xRegionObjects.FindEntry(xH) == -1 || !CanHideNow(pxFO)) then
+				m_xHidden.DeleteEntry(i);
+				pxFO^.SetEffectFlag(CFightingObj.EFFECT_SMOKER_INVIS, false);
+			endif;
+		endfor;
+		var int iC = m_xRegionObjects.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var CObjHndl xR = m_xRegionObjects[i];
+			if (m_xHidden.FindEntry(xR) != -1) then continue; endif;
+			var ^CFightingObj pxR = cast<CFightingObj>(xR.GetObj());
+			if (!CanHideNow(pxR)) then continue; endif;
+			m_xHidden.Include(xR);
+			pxR^.SetEffectFlag(CFightingObj.EFFECT_SMOKER_INVIS, true);
+		endfor;
+	endproc;
+
+	export proc void HandleEvent(ref CGameEvtPtr p_rxEvtPtr)
+		if (p_rxEvtPtr.GetClass() == ms_xTimerClass && p_rxEvtPtr.GetInt(0) == TIMER_SMOKE_CHECK) then
+			UpdateHidden();
+		else
+			super.HandleEvent(p_rxEvtPtr);
+		endif;
+	endproc;
+
+	export proc void SetTransportObj(CObjHndl p_xHndl)
+		super.SetTransportObj(p_xHndl);
+		UpdateHidden();
+	endproc;
+
+	export proc void Delete()
+		//MIRAGE: give the hidden units free when the smoke thrower goes away
+		m_xRegionObjects.Clear();
+		UpdateHidden();
+		super.Delete();
 	endproc;
 
 	export proc void OnInit(bool p_bLoad)
@@ -1377,6 +1426,9 @@ class CSmokeThrower inherit CVehicle
 		m_xSink.m_xOnObjRem = OnObjRem;
 		if (!p_bLoad) then
 			SetCanFightAttrib(false);
+		endif;
+		if (!HasTimer(TIMER_SMOKE_CHECK)) then
+			CreateTimer(TIMER_SMOKE_CHECK, CGameTimeSpan.OneSecond(), true);
 		endif;
 	endproc;
 

@@ -104,6 +104,9 @@ Dustriders:
  - Added proper building limit for animal farms
 
 Dragon Clan:
+ - Fixed a bug that would hide units around smokebomber even if smokebomber was in a transport
+ - Fixed a bug where hidden by smokebomber units would no longer be hidden after loading a save
+ - Flying units can no longer be hidden by smokebomber
  - Increasing paddy and bamboofarm capacity by 2 workers on age 6 now requires researching an upgrade at headquarters
  - Fixed a bug because of which the mortar tower's selection circle was missing
  - Harvester will play unique voicelines when attacking
