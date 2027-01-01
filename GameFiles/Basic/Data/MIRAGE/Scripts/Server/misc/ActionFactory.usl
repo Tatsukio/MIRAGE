@@ -5070,12 +5070,7 @@ class CActionSpawnGroup inherit CTrigger.IAction
 				++aiLevel[m_aiLevel[i]];
 				var string sName;
 				var string sTmpBuildname;
-				if (m_asClass[i].Find("~") >= 0) then
-					sName = m_asClass[i].Left(m_asClass[i].Find("~"));
-					sTmpBuildname = m_asClass[i].Right((m_asClass[i].GetLength() - m_asClass[i].Find("~")) - 1);
-				else
-					sName = m_asClass[i];
-				endif;
+				SplitClassEntry(m_asClass[i], sName, sTmpBuildname);
 				var int j, jC = m_aiCount[i];
 				for (j = 0) cond (j < jC) iter (++j) do
 					if (m_bSpawnObj && pxSpawner != null) then
@@ -5121,6 +5116,39 @@ class CActionSpawnGroup inherit CTrigger.IAction
 			pxSpawner^.StartAnim();
 		endif;
 		return true;
+	endproc;
+
+	///an entry "class<separator>upgrade" (the upgrade is optional). The separator is "~" since the chat fix (Dec 2026).
+	///Maps made before wrote the Latin-1 byte 0xA7 (section sign, 167); the level editor after the script re-encoding wrote
+	///its UTF-8 form C2 A7 or the replacement character EF BF BD. All are accepted, so old maps work again (with "~" only,
+	///"class<A7>upgrade" was taken as a class name: CreateObj / the spawner got an unknown class).
+	static proc void SplitClassEntry(string p_sEntry, ref string po_rsClass, ref string po_rsUpgrade)
+		po_rsClass = p_sEntry;
+		po_rsUpgrade.Empty();
+		var int i, iC = p_sEntry.GetLength();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var int iCode = p_sEntry.GetAt(i).ToInt();
+			if (iCode < 0) then iCode += 256; endif;
+			var int iLen = 0;
+			if (iCode == 126 || iCode == 167) then
+				iLen = 1;
+			elseif (iCode == 194 && i + 1 < iC) then
+				var int iNext = p_sEntry.GetAt(i + 1).ToInt();
+				if (iNext < 0) then iNext += 256; endif;
+				if (iNext == 167) then iLen = 2; endif;
+			elseif (iCode == 239 && i + 2 < iC) then
+				var int iB = p_sEntry.GetAt(i + 1).ToInt();
+				var int iD = p_sEntry.GetAt(i + 2).ToInt();
+				if (iB < 0) then iB += 256; endif;
+				if (iD < 0) then iD += 256; endif;
+				if (iB == 191 && iD == 189) then iLen = 3; endif;
+			endif;
+			if (iLen > 0) then
+				po_rsClass = p_sEntry.Left(i);
+				po_rsUpgrade = p_sEntry.Right(iC - i - iLen);
+				return;
+			endif;
+		endfor;
 	endproc;
 
 	proc void Load(^CUOFReaderNode p_pxNode)
