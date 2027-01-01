@@ -436,7 +436,28 @@ class CNewPyramid inherit CAlphaMaskedStaticCtrl
 			KillCard(GetCard(iSlot));
 			return iSlot;
 		endif;
-		return m_pxTribeView^.FindFreeSlot(p_iLevel);
+		iSlot = m_pxTribeView^.FindFreeSlot(p_iLevel);
+		if (iSlot == -1) then
+			// no free slot, only LayoutIcons of other classes left (unit from a trigger, a spirit, a level change beyond
+			// the layout): the unit takes the first of them instead of being left without a slot
+			iSlot = FirstLayoutIconSlot(p_iLevel);
+			if (iSlot != -1) then
+				KillCard(GetCard(iSlot));
+				LayoutLimitsChanged();
+			endif;
+		endif;
+		return iSlot;
+	endproc;
+
+	///first slot of level p_iLevel that shows a LayoutIcon (any class), -1 if none
+	proc int FirstLayoutIconSlot(int p_iLevel)
+		var int i, iC = m_pxTribeView^.TotalSlotCount();
+		for (i = 0) cond (i < iC) iter (i++) do
+			if (m_pxTribeView^.SlotIndex2Level(i) != p_iLevel) then continue; endif;
+			var ^CPyramidCard pxCard = GetCard(i);
+			if (pxCard != null && pxCard^.IsLayoutIcon()) then return i; endif;
+		endfor;
+		return -1;
 	endproc;
 
 	///shows the LayoutIcon of the selected layout in p_iSlot if the slot is free
@@ -800,6 +821,10 @@ class CNewPyramid inherit CAlphaMaskedStaticCtrl
 			var int iSlotID = FindLayoutSlot(pxCard^.GetLevel(), pxCard^.GetObjClass());	//ACLayoutGroup: own LayoutIcon first
 			var bool bLayoutSlot = iSlotID != -1;
 			if (!bLayoutSlot) then iSlotID = m_pxTribeView^.FindFreeSlot(pxCard^.GetLevel()); endif;
+			if (iSlotID == -1) then	//ACLayoutGroup: no free slot: a unit takes a LayoutIcon of another class rather than waiting outside
+				iSlotID = FirstLayoutIconSlot(pxCard^.GetLevel());
+				bLayoutSlot = iSlotID != -1;
+			endif;
 			if (iSlotID != -1) then
 				var ^CObj pxObj = pxCard^.GetObj().GetObj();
 				if (pxObj != null && pxObj^.GetOwner() == CClientWrap.GetClient().GetPlayerID()) then
@@ -869,8 +894,8 @@ class CNewPyramid inherit CAlphaMaskedStaticCtrl
 				return;
 			endif;
 		endif;
-		if ((bUsedA) && (bUsedB) && (iLevelA != iLevelB)) then
-			return;
+		if ((bUsedA) && (bUsedB) && (iLevelA != iLevelB) && !(bLayoutA && bLayoutB)) then
+			return;	// ACLayoutGroup: only two LayoutIcons swap between levels (a unit's level change costs)
 		endif;
 		m_pxTribeView^.SwapSlots(p_iSlotA, p_iSlotB, true);
 		pxA = GetCard(p_iSlotA);
@@ -2345,6 +2370,27 @@ class CNewPyramid inherit CAlphaMaskedStaticCtrl
 			var int iMax = CPyramidRestrictionsMgr.Get().GetMaxSlots(i);
 			BlockSlots(i, iMax, iMax, true);
 		endfor;
+		// ACLayoutGroup: a LayoutIcon does not stay on a slot that is locked now (it would count as reserved); a slot that
+		// is unlocked again shows its LayoutIcon again
+		var bool bLayoutChanged;
+		iC = m_pxTribeView^.TotalSlotCount();
+		for (i = 0) cond (i < iC) iter (++i) do
+			var ^CTribeViewLayoutMgr.CSlotInfo pxLSI = m_pxTribeView^.GetSlotInfo(i);
+			if (pxLSI == null) then continue; endif;
+			var ^CPyramidCard pxLCard = GetCard(i);
+			if (pxLSI^.m_bBlocked) then
+				if (pxLCard != null && pxLCard^.IsLayoutIcon()) then
+					KillCard(pxLCard);
+					bLayoutChanged = true;
+				endif;
+			elseif (!pxLSI^.m_bUsed && CACLayoutMgr.Get().HasEntry(i)) then
+				RefreshLayoutIcon(i);
+				bLayoutChanged = true;
+			endif;
+		endfor;
+		if (bLayoutChanged) then
+			LayoutLimitsChanged();
+		endif;
 
 		// update card's bitmaps
 		iC = m_pxTribeView^.TotalSlotCount();
