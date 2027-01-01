@@ -205,15 +205,26 @@ public sealed partial class GameStartService(
             return false;
         }
 
-        // 8. PWServer reads Server/AllowAlienCommands only from Settings.cfg, once when it starts; without the entry the
-        // option never reaches it, so the entry is created (off) if it is missing.
+        // 8. Optional reset: the MIRAGE settings listed in MirageSettings.txt are removed, so the game uses its defaults.
+        if (options.ResetMirageSettingsOnLaunch && m_config.Exists)
+        {
+            IReadOnlyList<string>? keys = m_config.ReadKeyList(m_paths.MirageSettingsListFile);
+            if (keys is null || m_config.RemoveKeys(keys) < 0)
+            {
+                ShowConfigError();
+                return false;
+            }
+        }
+
+        // 9. PWServer reads Server/AllowAlienCommands only from Settings.cfg, once when it starts; without the entry the
+        // option never reaches it, so the entry is created (with the MIRAGE default, on) if it is missing.
         if (!m_config.EnsureAllowAlienCommands())
         {
             ShowConfigError();
             return false;
         }
 
-        // 9. The Discord status state of the last game (left over after a crash), before ParaWorldStatus starts.
+        // 10. The Discord status state of the last game (left over after a crash), before ParaWorldStatus starts.
         m_tools.ClearDiscordState();
         if (options.EnableDiscordStatus)
         {

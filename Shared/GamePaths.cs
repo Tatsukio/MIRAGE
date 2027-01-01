@@ -45,6 +45,9 @@ public sealed class GamePaths(string p_GameDir, string? p_AppDataDir = null, str
 
     public string LauncherLocaleFile => Path.Combine(LauncherDir, "Locale.json");
 
+    /// <summary>The MIRAGE Settings.cfg keys the launcher removes before a start (LauncherOptions.ResetMirageSettingsOnLaunch).</summary>
+    public string MirageSettingsListFile => Path.Combine(LauncherDir, "MirageSettings.txt");
+
     /// <summary>The XML settings of launcher versions up to 2.6.8; read once to keep the user's choices.</summary>
     public string LegacyLauncherSettingsFile => Path.Combine(LauncherDir, "Settings.xml");
 

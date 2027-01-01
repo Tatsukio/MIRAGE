@@ -2,6 +2,7 @@ using MIRAGE.Shared;
 using MIRAGE.Shared.Cfg;
 using MIRAGE.Shared.Logging;
 using System;
+using System.Collections.Generic;
 using System.IO;
 
 namespace MIRAGE_Launcher.Services;
@@ -44,7 +45,77 @@ public sealed class GameConfigService(GamePaths p_Paths, ILog p_Log)
 
     public bool SetAutoKillCache(bool p_AutoKill) => SetValue(GameSettings.AutoKillCache, p_AutoKill ? "1" : "0");
 
-    /// <summary>Adds Server/AllowAlienCommands = '0' if the entry is missing (an existing value is kept).</summary>
+    /// <summary>
+    /// The keys of a list file like bin\defaultsettings.txt: one per line, "key" or "key=value" (the value is ignored);
+    /// empty lines and lines starting with # or ; are skipped. Null if the file can't be read.
+    /// </summary>
+    public IReadOnlyList<string>? ReadKeyList(string p_ListFile)
+    {
+        LastError = null;
+        try
+        {
+            List<string> keys = [];
+            foreach (string raw in File.ReadAllLines(p_ListFile))
+            {
+                string line = raw.Trim();
+                if (line.Length == 0 || line[0] == '#' || line[0] == ';')
+                {
+                    continue;
+                }
+                int equals = line.IndexOf('=');
+                string key = (equals >= 0 ? line[..equals] : line).Trim().Replace('\\', '/').Trim('/');
+                if (key.Length > 0)
+                {
+                    keys.Add(key);
+                }
+            }
+            return keys;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Fail($"Could not read {p_ListFile}: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Removes the keys (paths below Root, e.g. "Server/GameplayOptions/UseFM"; a group removes everything in it) from
+    /// Settings.cfg and saves it if something was removed. Returns the number removed, or -1 on failure.
+    /// </summary>
+    public int RemoveKeys(IEnumerable<string> p_Keys)
+    {
+        LastError = null;
+        try
+        {
+            var document = CfgDocument.Load(m_paths.SettingsCfg);
+            int removed = 0;
+            foreach (string key in p_Keys)
+            {
+                string path = key.StartsWith("Root/", StringComparison.OrdinalIgnoreCase) ? key : "Root/" + key;
+                if (document.Remove(path))
+                {
+                    removed++;
+                }
+            }
+            if (removed > 0)
+            {
+                document.Save();
+                m_log.Info($"Settings.cfg: {removed} MIRAGE setting(s) removed");
+            }
+            return removed;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CfgParseException or ArgumentException)
+        {
+            Fail($"Could not remove the MIRAGE settings from {m_paths.SettingsCfg}: {ex.Message}");
+            return -1;
+        }
+    }
+
+    /// <summary>
+    /// Adds Server/AllowAlienCommands with the MIRAGE default if the entry is missing (an existing value is kept).
+    /// PWServer reads it only from Settings.cfg with its own default off, so this is the one MIRAGE default that has to be
+    /// in the file.
+    /// </summary>
     public bool EnsureAllowAlienCommands()
     {
         LastError = null;
@@ -55,9 +126,9 @@ public sealed class GameConfigService(GamePaths p_Paths, ILog p_Log)
             {
                 return true;
             }
-            _ = document.Set(GameSettings.AllowAlienCommands, "0");
+            _ = document.Set(GameSettings.AllowAlienCommands, GameSettings.AllowAlienCommandsDefault);
             document.Save();
-            m_log.Info($"Settings.cfg: {GameSettings.AllowAlienCommands} = '0' added");
+            m_log.Info($"Settings.cfg: {GameSettings.AllowAlienCommands} = '{GameSettings.AllowAlienCommandsDefault}' added");
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or CfgParseException or ArgumentException)
