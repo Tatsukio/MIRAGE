@@ -36,8 +36,8 @@ class CGameInst inherit IEvtInterface
 
 	export static var CSelectionInfo	ms_xSelectionInfo;
 	export static var bool				ms_bDisableDelete;
-	export static var bool				ms_bCampaignToo;
-	export static var real				ms_fDefSpeed;
+	static var real			ms_fRealMatchSecs;	//MIRAGE: match time in real seconds (GetRealMatchSeconds)
+	static var real			ms_fRealMatchLast;
 
 	static var bool			ms_bDoAutosave;
 	export static var bool	ms_bIsPlayingSequence;
@@ -46,7 +46,7 @@ class CGameInst inherit IEvtInterface
 	var real				m_fCurGameSpeed;
 	var bool				m_bPermaLink;
 	var bool				m_bHost;
-	var bool				m_bSpeedInit;
+	var real				m_fQuietSpeedUntil;	//MIRAGE: no message for a speed change until then (QuietSpeedChange)
 	var int					m_iAutosaveSuffix;
 
 	export constructor()
@@ -56,7 +56,7 @@ class CGameInst inherit IEvtInterface
 		m_bSpecial = false;
 		m_bLinkedCam = false;
 		m_bPermaLink = false;
-		m_bSpeedInit = true;
+		m_fCurGameSpeed = -1.0f;	//MIRAGE: unknown until the first Evt_OnGameSpeedSet
 		m_iPathCam = -1;
 		m_iLevel = (-1);
 		m_pxDesktop = CClientWrap.GetDesktop();
@@ -81,9 +81,8 @@ class CGameInst inherit IEvtInterface
 		CGameInst.ms_bShowRangeMarkers = xConf.GetSetB("Client/GameplayOptions/ShowRangeMarkers", true);
 		CGameInst.ms_bShowObjectLines = xConf.GetSetB("Client/GameplayOptions/ShowObjectLines", true);
 		CGameInst.ms_bShowObjectTexts = xConf.GetSetB("Client/GameplayOptions/ShowObjectTexts", true);
-		CGameInst.ms_fDefSpeed = Math.Clamp(xConf.GetSetF("Client/GameplayOptions/DefSpeed", 1.2f), 0.01, 4.0);
-		CGameInst.ms_bCampaignToo = xConf.GetSetB("Client/GameplayOptions/CampaignToo", false);
 		CGameInst.InitMinimapScaleFactor();
+		GetDefaultGameSpeed();	//MIRAGE: writes Server/DefaultGameSpeed = 1.2 if missing, before a server starts
 
 		if (iWidth == 1024 && iHeight == 768) then
 			CGameInst.ms_bIsWidescreen = false;
@@ -748,7 +747,13 @@ class CGameInst inherit IEvtInterface
 				CUIStateMgr.Get().GetInGameScreen()^.OnChangeValues();
 			endif;
 			m_bHost = CGameWrap.GetClientID() == CMultiPlayerClientMgr.GetHostID();
-			ResetTime();
+			//MIRAGE: every game starts with Server/DefaultGameSpeed, without a speed message. PWServer sets
+			//it itself for a new game (not for a loaded one), so the host sets it here only for a loaded game.
+			var ^CLevelInfoClient pxSpeedLI = ^(CGameWrap.GetClient().GetLevelInfo());
+			if (pxSpeedLI != null && pxSpeedLI^.IsSaveGame()) then
+				QuietSpeedChange();
+				ResetTime();
+			endif;
 			CGameInst.ms_sCode = asVal[1];
 			var CConfig xConf;
 			CGameInst.UpdateSpiritCards(xConf.GetSetI("Client/GameplayOptions/EnableSpirits", 1));
@@ -1766,14 +1771,8 @@ class CGameInst inherit IEvtInterface
 			endif;
 		endif;
 		CMirageClnMgr.Get().Purify();
-		//Henry: HACK to set defined speed at every gamestart
-		if (pxLevelInfo^.IsMultiplayer() || ms_bCampaignToo) then
-			CGameWrap.GameSpeedSet(ms_fDefSpeed);
-			m_fCurGameSpeed = ms_fDefSpeed;
-		else
-			CGameWrap.GameSpeedReset();
-			m_fCurGameSpeed = 1.0;
-		endif;
+		ms_fRealMatchSecs = 0.0f;
+		ms_fRealMatchLast = CTimeMgr.Get().GetSecondsSinceGameStart();
 		ms_bIsGameStarted = true;
 		CMirageClnMgr.Get().GetGPCE();
 		m_bHost = CGameWrap.GetClientID() == CMultiPlayerClientMgr.GetHostID();
@@ -2042,6 +2041,7 @@ class CGameInst inherit IEvtInterface
 			var string sPath = "GameOver\tCampaign\tWin";
 			CUIStateMgr.Get().SetState(CUIStateMgr.STATE_GAMEEND, sPath);
 		endif;
+		QuietSpeedChange();	//MIRAGE: back to Server/DefaultGameSpeed (the start set 1.0), without a message
 		ResetTime();
 		ms_bIsPlayingSequence = false;
 		CMirageClnMgr.Get().SetSequence(false);
@@ -2093,13 +2093,17 @@ class CGameInst inherit IEvtInterface
 	endproc;
 
 	proc void Evt_OnGameSpeedSet(int p_iPlayerID, real p_fGameSpeed)
-		if (ms_bIsPlayingSequence) then return; endif;
-		if (!m_bSpeedInit && p_fGameSpeed == m_fCurGameSpeed) then return; endif;
+		var bool bChanged = Math.Abs(p_fGameSpeed - m_fCurGameSpeed) > 0.005f;
+		m_fCurGameSpeed = p_fGameSpeed;
+		if (!bChanged || ms_bIsPlayingSequence) then return; endif;
+		if (m_fQuietSpeedUntil > 0.0f) then
+			var bool bQuiet = CTimeMgr.Get().GetSecondsSinceGameStart() <= m_fQuietSpeedUntil;
+			m_fQuietSpeedUntil = 0.0f;
+			if (bQuiet) then return; endif;
+		endif;
 		var ^CInGameScreen pxIngameScreen = CUIStateMgr.Get().GetInGameScreen();
 		//KLog.LogSpam("ParaworldFan", "Game:Evt_OnGameSpeedSet() p_fGameSpeed=" + p_fGameSpeed.ToString());
 		if (pxIngameScreen != null) then
-			m_fCurGameSpeed = p_fGameSpeed;
-			m_bSpeedInit = false;
 			pxIngameScreen^.GetNewsTickerWindow()^.Print(CNewsTickerData.NTT_System, CLocalizer.Get().Translate("_NT_SpeedSet") + CLocalizer.Get().Translate("_NT_ACTOR_TEXT_SEPARATOR") + " " + p_fGameSpeed.ToString());
 		endif;
 	endproc;
@@ -3003,8 +3007,7 @@ class CGameInst inherit IEvtInterface
 		if (m_bPaused) then return false; endif;
 		//KLog.LogSpam("ParaworldFan", "Game:AccTime() begin");
 		//KLog.LogSpam("ParaworldFan", "Game:AccTime() start m_fCurGameSpeed=" + m_fCurGameSpeed.ToString());
-		CGameWrap.GameSpeedIncr();
-		m_fCurGameSpeed += 0.1f;
+		CGameWrap.GameSpeedIncr();	//MIRAGE: m_fCurGameSpeed comes from Evt_OnGameSpeedSet
 		//KLog.LogSpam("ParaworldFan", "Game:AccTime() end m_fCurGameSpeed=" + m_fCurGameSpeed.ToString());
 		return true;
 	endproc;
@@ -3018,8 +3021,7 @@ class CGameInst inherit IEvtInterface
 		if (m_bPaused) then return false; endif;
 		//KLog.LogSpam("ParaworldFan", "Game:DecTime() begin");
 		//KLog.LogSpam("ParaworldFan", "Game:DecTime() start m_fCurGameSpeed=" + m_fCurGameSpeed.ToString());
-		CGameWrap.GameSpeedDecr();
-		m_fCurGameSpeed -= 0.1f;
+		CGameWrap.GameSpeedDecr();	//MIRAGE: m_fCurGameSpeed comes from Evt_OnGameSpeedSet
 		//KLog.LogSpam("ParaworldFan", "Game:DecTime() end m_fCurGameSpeed=" + m_fCurGameSpeed.ToString());
 		return true;
 	endproc;
@@ -3028,18 +3030,46 @@ class CGameInst inherit IEvtInterface
 		if (!m_bHost) then return false; endif;
 		//KLog.LogSpam("ParaworldFan", "Game:ResetTime() m_bPaused=" + m_bPaused.ToString());
 		if (m_bPaused && !ms_bIsPlayingSequence) then return false; endif;
-		//Henry:HACK to set the defined speed at reset instead of 1.0x
-		var ^CLevelInfo pxLevelInfo = ^(CGameWrap.GetClient().GetLevelInfo());
-		if ((pxLevelInfo != null && pxLevelInfo^.IsMultiplayer()) || ms_bCampaignToo) then
-			if (m_fCurGameSpeed <= 0.0f) then m_fCurGameSpeed = ms_fDefSpeed; endif;
-			CGameWrap.GameSpeedSet(m_fCurGameSpeed);
-			//KLog.LogSpam("ParaworldFan", "Game:ResetTime() m_fCurGameSpeed=" + m_fCurGameSpeed.ToString());
-		else
-			CGameWrap.GameSpeedReset();
-			//KLog.LogSpam("ParaworldFan", "Game:ResetTime() pxLevelInfo == null");
-			m_fCurGameSpeed = 1.0;
-		endif;
+		CGameWrap.GameSpeedSet(GetDefaultGameSpeed());
 		return true;
+	endproc;
+
+	///MIRAGE: no speed message for the next speed change within 5 s (game start, end of a cutscene)
+	proc void QuietSpeedChange()
+		m_fQuietSpeedUntil = CTimeMgr.Get().GetSecondsSinceGameStart() + 5.0f;
+	endproc;
+
+	export static proc real GetDefaultGameSpeed()
+		var CConfig xConf;
+		if (!xConf.Exists("Server/DefaultGameSpeed")) then
+			xConf.SetF("Server/DefaultGameSpeed", 1.2f);
+		endif;
+		return Math.Clamp(xConf.GetSetF("Server/DefaultGameSpeed", 1.2f), 0.1f, 4.0f);
+	endproc;
+
+	export static proc void SetDefaultGameSpeed(real p_fSpeed)
+		var CConfig xConf;
+		xConf.SetF("Server/DefaultGameSpeed", Math.Clamp(p_fSpeed, 0.1f, 4.0f));
+	endproc;
+
+	export static proc real GetRealMatchSeconds()
+		var real fNow = CTimeMgr.Get().GetSecondsSinceGameStart();
+		if (fNow < ms_fRealMatchLast) then
+			ms_fRealMatchSecs = 0.0f;
+			ms_fRealMatchLast = 0.0f;
+		endif;
+		var real fFactor = CTimeMgr.Get().GetFactor();
+		if (fFactor > 0.0f) then
+			ms_fRealMatchSecs += (fNow - ms_fRealMatchLast) / fFactor;
+		endif;
+		ms_fRealMatchLast = fNow;
+		return ms_fRealMatchSecs;
+	endproc;
+
+	///MIRAGE: the match clock of the top bar and the chat time stamps, in seconds: real match time, plus the played time
+	///of a loaded game (CMirageClnMgr.GetSpan, saved as game time)
+	export static proc int GetMatchClock()
+		return GetRealMatchSeconds().ToInt() + CMirageClnMgr.Get().GetSpan();
 	endproc;
 
 	proc bool StopTime()
