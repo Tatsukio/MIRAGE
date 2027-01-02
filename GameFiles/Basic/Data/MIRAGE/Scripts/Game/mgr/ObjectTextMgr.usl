@@ -1,11 +1,19 @@
+///MIRAGE: group icons. One icon per unit group (0-9) above the group's center, always shown while the group has units
+///(option "object texts", CGameInst.ms_bShowObjectTexts), moved every 10 ms. A left click on an icon selects the group
+///(CGameInputController, HitGroupIcon). ACLayoutGroups are not shown.
 class CObjectTextMgr inherit CWindow
+
+	const int					NUM_GROUPS = 10;
+	const real					ICON_HEIGHT = 1.5;	// metres above the highest member
+	const real					HIT_ANGLE = 0.03;	// click tolerance: distance to the icon / distance camera-icon
 
 	static var ^CObjectTextMgr	ms_pxInst;
 	var ^CObjMgr				m_pxObjMgr;
-	var array ^CTextObj			m_apxTexts;
-	var ^CObjSelection			m_pxSelection;
-	var CObjList				m_xLastSelection;
-	var ^CLevelInfoClient		m_pxLevelInfo;
+	var array ^CObjMgr.CInfoIcon	m_apxIcons;		// per group, null = not shown
+	var array vec3				m_avIconPos;		// last position per group
+	var array int				m_aiIconCount;		// member count the icon was made for (debug / refresh)
+	var int						m_iTimer;
+	var color					m_xColor;
 
 	export static proc ref CObjectTextMgr Get()
 		if (ms_pxInst == null) then
@@ -15,54 +23,35 @@ class CObjectTextMgr inherit CWindow
 	endproc;
 
 	export constructor()
+		SetSize(0, 0);
+		SetPos({0, 0});
 		m_pxObjMgr = ^(CClientWrap.GetObjMgr());
-		m_pxSelection = ^(CClientWrap.GetSelection());
-		m_pxLevelInfo = ^(CGameWrap.GetClient().GetLevelInfo());
+		m_apxIcons = NUM_GROUPS;
+		m_avIconPos = NUM_GROUPS;
+		m_aiIconCount = NUM_GROUPS;
+		m_xColor = {{255, 255, 255, 255}};
+
+		var int iPlayer = -1;
+		var ^CLevelInfoClient pxLI = ^(CGameWrap.GetClient().GetLevelInfo());
+		var CPlayerSlotID xSlotID = CGameWrap.GetClient().GetPlayerSlotID();
+		if (xSlotID.IsValid()) then
+			iPlayer = pxLI^.GetPlayerSlot(xSlotID).GetOwner();
+		endif;
+
+		if (pxLI != null && iPlayer >= 0 && iPlayer <= 7) then
+			m_xColor = pxLI^.GetPlayerColor(iPlayer);
+		endif;
+		m_xColor.SetAlpha(255);	// opaque (the old icons were darkened and hard to see)
+		m_iTimer = SetTimer(10, true);
 	endconstructor;
 
-	export proc void KillTextObj(^CObjectTextMgr.CTextObj p_pxText)
-		var int iIndex = m_apxTexts.FindEntry(p_pxText);
-		if (iIndex != -1) then
-			m_apxTexts.DeleteEntryUS(iIndex);
-			p_pxText^.Destroy();
+	export destructor()
+		if (m_iTimer != 0) then
+			UnsetTimer(m_iTimer);
+			m_iTimer = 0;
 		endif;
-	endproc;
-
-	export proc void RemoveTextObj(^CObjectTextMgr.CTextObj p_pxText)
-		var int iIndex = m_apxTexts.FindEntry(p_pxText);
-		if (iIndex != -1) then m_apxTexts.DeleteEntryUS(iIndex); endif;
-	endproc;
-
-	export proc void KillTextObjByIndex(int p_iIdx)
-		if (p_iIdx != -1) then
-			var ^CObjectTextMgr.CTextObj pxText = m_apxTexts[p_iIdx];
-			m_apxTexts.DeleteEntryUS(p_iIdx);
-			pxText^.Destroy();
-		endif;
-	endproc;
-
-	export proc int FindTextObj(CClntHndl p_xHndl)
-		var int i, iC = m_apxTexts.NumEntries();
-		if (iC == 0) then return -1; endif;
-		for (i = 0) cond (i < iC) iter (i++) do
-			if (m_apxTexts[i] == null) then continue; endif;
-			if (m_apxTexts[i]^.m_xHndl == p_xHndl) then
-				return i;
-			endif;
-		endfor;
-		return -1;
-	endproc;
-
-	proc void Clear()
-		var int i, iC = m_apxTexts.NumEntries();
-		if (iC == 0) then return ; endif;
-		for (i = (iC - 1)) cond (i >= 0) iter (i--) do
-			var ^CObjectTextMgr.CTextObj pxT = m_apxTexts[i];
-			m_apxTexts.DeleteEntryUS(i);
-			pxT^.Destroy();
-		endfor;
-		m_apxTexts = 0;
-	endproc;
+		Clear();
+	enddestructor;
 
 	export static proc void Kill()
 		if (ms_pxInst != null) then
@@ -72,187 +61,114 @@ class CObjectTextMgr inherit CWindow
 		endif;
 	endproc;
 
+	proc void DeleteIcon(int p_iGroup)
+		if (m_apxIcons[p_iGroup] != null) then
+			m_pxObjMgr^.DeleteInfoIcon(m_apxIcons[p_iGroup]);
+			m_apxIcons[p_iGroup] = null;
+		endif;
+	endproc;
+
+	proc void Clear()
+		var int i;
+		for (i = 0) cond (i < NUM_GROUPS) iter (i++) do
+			DeleteIcon(i);
+		endfor;
+	endproc;
+
 	export proc bool ClearAll()
 		Clear();
-//		var int i, iC = m_pxSelection^.NumEntries();
-//		for (i = 0) cond (i < iC) iter (i++) do
-//			m_pxObjMgr^.DeleteInfoTextsForObj(m_pxSelection^[i].GetObj());
-//		endfor;
-		m_xLastSelection.Clear();
+		return true;
+	endproc;
+
+	///called when groups or the selection change and when the option is switched on: the icons follow at once
+	export proc bool ObjectTextUpdate()
+		UpdateIcons();
 		return true;
 	endproc;
 
 	export proc void UpdateTextForObj(CClntHndl p_xHndl)
-		var int i, iC = m_apxTexts.NumEntries();
-		if (iC == 0) then return; endif;
-		for (i = 0) cond (i < iC) iter (i++) do
-			if (m_apxTexts[i]^.m_xHndl == p_xHndl) then
-				m_apxTexts[i]^.UpdateObjectText();
-			endif;
-		endfor;
 	endproc;
 
-	export proc bool ObjectTextUpdate()
-		if (m_pxSelection == null) then return false; endif;
-		m_pxLevelInfo = ^(CGameWrap.GetClient().GetLevelInfo());
-		var int iPlayer = CGameWrap.GetClient().GetPlayer().GetID();
-		var int i, iC = m_pxSelection^.NumEntries();
-		for (i = 0) cond (i < iC) iter (i++) do
-			if (m_xLastSelection.FindEntry(m_pxSelection^[i]) == -1) then
-				ActivateObjectText(m_pxSelection^[i], iPlayer);
-			else
-				UpdateTextForObj(m_pxSelection^[i]);
-				m_xLastSelection.RemEntry(m_pxSelection^[i]);
-			endif;
-		endfor;
-
-		iC = m_xLastSelection.NumEntries();
-		for (i = 0) cond (i < iC) iter (i++) do
-			KillTextObjByIndex(FindTextObj(m_xLastSelection[i]));
-//			m_pxObjMgr^.DeleteInfoTextsForObj(m_xLastSelection[i].GetObj());
-		endfor;
-
-		iC = m_pxSelection^.NumEntries();
-		m_xLastSelection.Clear();
-		for (i = 0) cond (i < iC) iter (i++) do
-			m_xLastSelection.Include(m_pxSelection^[i]);
-		endfor;
+	proc bool OnTimer(int p_iID)
+		if (p_iID == m_iTimer) then
+			UpdateIcons();
+		endif;
 		return true;
 	endproc;
 
-	export proc void ActivateObjectText(CClntHndl p_xHndl, int p_iPlayer)
-		if (p_xHndl.IsValid()) then
-			var color xColor;
-			if (p_iPlayer >= 0 && p_iPlayer <= 7) then
-				xColor = m_pxLevelInfo^.GetPlayerColor(p_iPlayer);
-			endif;
-			m_apxTexts.AddEntry(new CObjectTextMgr.CTextObj(p_xHndl, p_iPlayer, xColor));
-		endif;
+	///center of the group's members (their highest point + ICON_HEIGHT); false if the group has no unit on the map
+	proc bool GetGroupIconPos(int p_iGroup, ref vec3 po_rvPos, ref int po_riCount)
+		var CObjList xList = CGroupMgr.Get().GetGroupList(p_iGroup);
+		var vec3 vSum;
+		var real fTop = -100000.0;
+		po_riCount = 0;
+		var int i, iC = xList.NumEntries();
+		for (i = 0) cond (i < iC) iter (i++) do
+			var ^CObj pxObj = xList[i].GetObj();
+			if (pxObj == null || !pxObj^.IsVisible()) then continue; endif;	// passengers are hidden
+			var vec3 vPos = pxObj^.GetPos();
+			vSum += vPos;
+			fTop = Math.Max(fTop, vPos.GetZ() + pxObj^.GetSize().GetZ());
+			po_riCount++;
+		endfor;
+		if (po_riCount == 0) then return false; endif;
+		po_rvPos = vSum / po_riCount.ToReal();
+		po_rvPos.SetZ(fTop + ICON_HEIGHT);
+		return true;
 	endproc;
 
-	class CTextObj inherit CWindow
-
-		export var CClntHndl	m_xHndl;
-		export var int			m_iPID;
-		var ^CObjMgr			m_pxObjMgr;
-		var ^CObjMgr.CInfoIcon	m_pxGroupIcon;	// group numbers as digit icons (CInfoIcon tiles 0..9)
-		var string				m_sGroups;
-		var int					m_iPosTimer;
-		var color				m_xColor;
-
-		export constructor(CClntHndl p_xHndl, int p_iPID, color p_xColor)
-			SetSize(0, 0);
-			SetPos({0,0});
-			m_xHndl = p_xHndl;
-			m_iPID = p_iPID;
-			m_xColor = p_xColor;
-			var int iFactor = 50;
-			m_xColor.SetRed(Math.Max(m_xColor.GetRed() - iFactor, 0));
-			m_xColor.SetGreen(Math.Max(m_xColor.GetGreen() - iFactor, 0));
-			m_xColor.SetBlue(Math.Max(m_xColor.GetBlue() - iFactor, 0));
-			m_pxObjMgr = ^(CClientWrap.GetObjMgr());
-			if (m_xHndl.GetObj() != null) then
-				CGameWrap.GetSubscriptionMgr().SubscribeObjChanges(this, CSubscriptionMgr.CT_LostPlayerUnit, "");
+	proc void UpdateIcons()
+		var int iGroup;
+		for (iGroup = 0) cond (iGroup < NUM_GROUPS) iter (iGroup++) do
+			var vec3 vPos;
+			var int iCount;
+			if (!CGameInst.ms_bShowObjectTexts || !GetGroupIconPos(iGroup, vPos, iCount)) then
+				DeleteIcon(iGroup);
+				continue;
 			endif;
-			SetObjectText(m_xColor);
-		endconstructor;
-
-		export destructor()
-			DeleteGroupIcon();
-			if (m_iPosTimer != 0) then
-				UnsetTimer(m_iPosTimer);
-				m_iPosTimer = 0;
+			if (m_apxIcons[iGroup] == null) then
+				var ^CObjMgr.CInfoIcon pxIcon = m_pxObjMgr^.CreateInfoIcon();
+				if (pxIcon == null) then continue; endif;
+				pxIcon^.AddIcon(iGroup);	// digit tiles 0..9
+				pxIcon^.SetTimeToLive(1000000.0);
+				pxIcon^.SetSize({2.0, 2.0});
+				pxIcon^.SetScaleMode(1);
+				pxIcon^.SetAdditive(false);	// additive blending made the icon almost invisible
+				pxIcon^.SetDrift({0.0, 0.0, 0.0});
+				pxIcon^.SetColor1(m_xColor);
+				pxIcon^.SetColor2({{255, 255, 255, 255}});
+				pxIcon^.SetColor3({{0, 0, 0, 255}});
+				m_apxIcons[iGroup] = pxIcon;
 			endif;
-//			var ^CObj pxObj = m_xHndl.GetObj();
-//			if (pxObj != null) then
-//				m_pxObjMgr^.DeleteInfoTextsForObj(pxObj);
-//			endif;
-			CGameWrap.GetSubscriptionMgr().UnsubscribeObjChanges(this, CSubscriptionMgr.CT_LostPlayerUnit, "");
-			CObjectTextMgr.Get().RemoveTextObj(this);
-		enddestructor;
+			m_apxIcons[iGroup]^.SetPos(vPos);
+			m_avIconPos[iGroup] = vPos;
+			m_aiIconCount[iGroup] = iCount;
+		endfor;
+	endproc;
 
-		proc bool HandleMessage(ref CEvtPointer p_rxEvt)
-			if (p_rxEvt.GetClass() == CSubscriptionMgr.GetEvtClass_ObjChange()) then
-				var CClntHndl xObjHandle;
-				var bitset dwTypes, dwAttribGroups;
-				if (CSubscriptionMgr.EvtGetData_ObjChange(p_rxEvt, xObjHandle, dwTypes, dwAttribGroups)) then
-					if ((dwTypes & CSubscriptionMgr.CT_LostPlayerUnit) != 0d) then
-						if (xObjHandle == m_xHndl) then
-							Destroy();
-						endif;
-					endif;
-				endif;
+	///group whose icon is under the mouse (ray from the camera through the ground pick point), -1 if none
+	export proc int HitGroupIcon()
+		var vec3 vEye = CMultiCameraController.Get().GetEye();
+		var vec3 vDir = CClientWrap.GetScapeMgr().GetPickPoint() - vEye;
+		var real fLen = vDir.Abs();
+		if (fLen < 0.01) then return -1; endif;
+		vDir = vDir / fLen;
+		var int iBest = -1;
+		var real fBest = HIT_ANGLE;
+		var int i;
+		for (i = 0) cond (i < NUM_GROUPS) iter (i++) do
+			if (m_apxIcons[i] == null) then continue; endif;
+			var vec3 vToIcon = m_avIconPos[i] - vEye;
+			var real fAlong = vToIcon.GetX() * vDir.GetX() + vToIcon.GetY() * vDir.GetY() + vToIcon.GetZ() * vDir.GetZ();
+			if (fAlong <= 0.0) then continue; endif;
+			var vec3 vOff = vToIcon - (vDir * fAlong);
+			var real fAngle = vOff.Abs() / fAlong;
+			if (fAngle < fBest) then
+				fBest = fAngle;
+				iBest = i;
 			endif;
-			return true;
-		endproc;
-
-		export proc void UpdateObjectText()
-			SetObjectText(m_xColor);
-		endproc;
-
-		proc void DeleteGroupIcon()
-			if (m_pxGroupIcon != null) then
-				m_pxObjMgr^.DeleteInfoIcon(m_pxGroupIcon);
-				m_pxGroupIcon = null;
-			endif;
-			m_sGroups.Empty();
-		endproc;
-
-		// a CInfoIcon is not attached to the object: it is moved above the unit every 50 ms
-		proc void UpdateIconPos()
-			if (m_pxGroupIcon == null) then return; endif;
-			var ^CObj pxObj = m_xHndl.GetObj();
-			if (pxObj == null) then return; endif;
-			var vec3 vPos = pxObj^.GetPos();
-			vPos.SetZ(vPos.GetZ() + pxObj^.GetSize().GetZ() + 0.5);
-			m_pxGroupIcon^.SetPos(vPos);
-		endproc;
-
-		proc bool OnTimer(int p_iID)
-			if (p_iID == m_iPosTimer) then
-				UpdateIconPos();
-			endif;
-			return true;
-		endproc;
-
-		export proc void SetObjectText(color p_xColor)
-			var ^CObj pxObj = m_xHndl.GetObj();
-			if (pxObj == null || pxObj^.GetOwner() != m_iPID || (pxObj^.GetType() != "CHTR" && pxObj^.GetType() != "ANML" && pxObj^.GetType() != "VHCL" && pxObj^.GetType() != "SHIP" && pxObj^.GetType() != "BLDG")) then return; endif;
-			// unit groups only (ACLayoutGroups are not shown), e.g. "1 3" -> digit icons 1 and 3
-			var string sGroups = CGroupMgr.Get().GetGroupNumbers(m_xHndl);
-			if (!sGroups.IsEmpty()) then
-				if (m_pxGroupIcon == null || sGroups != m_sGroups) then
-					DeleteGroupIcon();
-					m_pxGroupIcon = m_pxObjMgr^.CreateInfoIcon();
-					if (m_pxGroupIcon != null) then
-						var string sDigits = "0123456789";
-						var int i, iC = sGroups.GetLength();
-						for (i = 0) cond (i < iC) iter (i++) do
-							var int iDigit = sDigits.Find(sGroups.GetAt(i).ToString());
-							if (iDigit != -1) then
-								m_pxGroupIcon^.AddIcon(iDigit);
-							endif;
-						endfor;
-						m_pxGroupIcon^.SetTimeToLive(1000000.0);
-						m_pxGroupIcon^.SetSize({0.4,0.4});
-						m_pxGroupIcon^.SetScaleMode(1);
-						m_pxGroupIcon^.SetHSpacing(0.1);
-						m_pxGroupIcon^.SetDrift({0.0,0.0,0.0});
-						m_pxGroupIcon^.SetColor1(p_xColor);
-						m_pxGroupIcon^.SetColor2( {{255, 255, 255, 255}} );
-						m_pxGroupIcon^.SetColor3( {{0, 0, 0, 255}} );
-						m_sGroups = sGroups;
-					endif;
-				endif;
-				UpdateIconPos();
-				if (m_iPosTimer == 0) then
-					m_iPosTimer = SetTimer(50, true);
-				endif;
-			else
-				DeleteGroupIcon();
-			endif;
-		endproc;
-
-	endclass;
+		endfor;
+		return iBest;
+	endproc;
 
 endclass;
