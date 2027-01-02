@@ -20,6 +20,9 @@ public static class GameSettings
     /// </summary>
     public const string AllowAlienCommands = "Root/Server/AllowAlienCommands";
 
+    /// <summary>MIRAGE default of <see cref="AllowAlienCommands"/> (on since the settings revision v3).</summary>
+    public const string AllowAlienCommandsDefault = "1";
+
     /// <summary>Loads the file, sets one value and saves the file if the value changed.</summary>
     public static bool SetValue(string p_CfgFile, string p_Path, string p_Value)
     {

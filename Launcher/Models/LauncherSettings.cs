@@ -21,6 +21,7 @@ public sealed class LauncherSettings
         Launcher.MusicOnStartup = defaults.MusicOnStartup;
         Launcher.SkipVideoCheck = defaults.SkipVideoCheck;
         Launcher.MultipleGameCopiesAllowed = defaults.MultipleGameCopiesAllowed;
+        Launcher.ResetMirageSettingsOnLaunch = defaults.ResetMirageSettingsOnLaunch;
         Addons.Enabled = [.. AddonOptions.DefaultEnabled];
     }
 }
@@ -48,6 +49,12 @@ public sealed class LauncherOptions
     public bool SkipVideoCheck { get; set; }
 
     public bool MultipleGameCopiesAllowed { get; set; }
+
+    /// <summary>
+    /// true: before every start the MIRAGE settings listed in MirageSettings.txt are removed from Settings.cfg, so the
+    /// game uses its defaults. false (default): Settings.cfg is left as it is.
+    /// </summary>
+    public bool ResetMirageSettingsOnLaunch { get; set; }
 }
 
 public sealed class AddonOptions

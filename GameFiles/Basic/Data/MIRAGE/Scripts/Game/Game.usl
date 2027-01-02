@@ -78,11 +78,12 @@ class CGameInst inherit IEvtInterface
 		// fix for RT 15386 (start)
 		var CConfig xConf;
 		CGameInst.ms_bDisableDelete = xConf.GetSetB("Client/GameplayOptions/DisableDelete", false);
-		CGameInst.ms_bShowRangeMarkers = xConf.GetSetB("Client/GameplayOptions/ShowRangeMarkers", false);
-		CGameInst.ms_bShowObjectLines = xConf.GetSetB("Client/GameplayOptions/ShowObjectLines", false);
-		CGameInst.ms_bShowObjectTexts = xConf.GetSetB("Client/GameplayOptions/ShowObjectTexts", false);
+		CGameInst.ms_bShowRangeMarkers = xConf.GetSetB("Client/GameplayOptions/ShowRangeMarkers", true);
+		CGameInst.ms_bShowObjectLines = xConf.GetSetB("Client/GameplayOptions/ShowObjectLines", true);
+		CGameInst.ms_bShowObjectTexts = xConf.GetSetB("Client/GameplayOptions/ShowObjectTexts", true);
 		CGameInst.ms_fDefSpeed = Math.Clamp(xConf.GetSetF("Client/GameplayOptions/DefSpeed", 1.2f), 0.01, 4.0);
 		CGameInst.ms_bCampaignToo = xConf.GetSetB("Client/GameplayOptions/CampaignToo", false);
+		CGameInst.InitMinimapScaleFactor();
 
 		if (iWidth == 1024 && iHeight == 768) then
 			CGameInst.ms_bIsWidescreen = false;
@@ -266,6 +267,38 @@ class CGameInst inherit IEvtInterface
 	///the player's code for generic events to the server ("Purify" at the game start), empty before
 	export static proc string GetGameCode()
 		return ms_sCode;
+	endproc;
+
+	///MIRAGE: size factor of the minimap icons (ScreenMode/MinimapScaleFactor, 0.25-8). PWClient.exe reads it once, when the
+	///minimap is drawn the first time, so a change takes effect after a restart. Until the player chooses a value in the
+	///display settings (Client/GameplayOptions/MinimapScaleFactorSet) it follows the UIfor4K add-on: 2 with it, else 1.
+	export static proc real DefaultMinimapScaleFactor()
+		if (Filesystem.FileExists(CClientWrap.GetUrsRelPath() + "/Data/Base/Scripts/Game/UI/UIfor4K.txt")) then
+			return 2.0;
+		endif;
+		return 1.0;
+	endproc;
+
+	///MIRAGE: the exe's own default is 1, so the key is written only when the add-on needs 2 (the one default that has to
+	///be in Settings.cfg, because the exe reads it there), or to put back an earlier automatic 2 after UIfor4K was disabled
+	export static proc void InitMinimapScaleFactor()
+		var CConfig xConf;
+		if (xConf.GetB("Client/GameplayOptions/MinimapScaleFactorSet", false)) then return; endif;
+		var real fDef = DefaultMinimapScaleFactor();
+		if (fDef != 1.0 || xConf.Exists("ScreenMode/MinimapScaleFactor")) then
+			xConf.SetF("ScreenMode/MinimapScaleFactor", fDef);
+		endif;
+	endproc;
+
+	export static proc real GetMinimapScaleFactor()
+		var CConfig xConf;
+		return Math.Clamp(xConf.GetF("ScreenMode/MinimapScaleFactor", DefaultMinimapScaleFactor()), 0.25, 8.0);
+	endproc;
+
+	export static proc void SetMinimapScaleFactor(real p_fFactor)
+		var CConfig xConf;
+		xConf.SetF("ScreenMode/MinimapScaleFactor", Math.Clamp(p_fFactor, 0.25, 8.0));
+		xConf.SetB("Client/GameplayOptions/MinimapScaleFactorSet", true);
 	endproc;
 
 	export static proc ref CCardBitmapMgr GetBitmapMgr()
@@ -718,9 +751,9 @@ class CGameInst inherit IEvtInterface
 			ResetTime();
 			CGameInst.ms_sCode = asVal[1];
 			var CConfig xConf;
-			CGameInst.UpdateSpiritCards(xConf.GetSetI("Client/GameplayOptions/EnableSpirits", 0));
-			CGameInst.UpdateResetRallyPoint(xConf.GetSetI("Client/GameplayOptions/ResetRallyPoint", 0));
-			CGameInst.UpdateContinueRepair(xConf.GetSetI("Client/GameplayOptions/ContinueRepair", 0));
+			CGameInst.UpdateSpiritCards(xConf.GetSetI("Client/GameplayOptions/EnableSpirits", 1));
+			CGameInst.UpdateResetRallyPoint(xConf.GetSetI("Client/GameplayOptions/ResetRallyPoint", 1));
+			CGameInst.UpdateContinueRepair(xConf.GetSetI("Client/GameplayOptions/ContinueRepair", 1));
 			var ^CLevelInfo pxLI = ^(CGameWrap.GetClient().GetLevelInfo());
 			if (pxLI != null) then
 				var ^CPropDB.CNode pxBaseNode = pxLI^.GetGenericData().FindNode("Base", false);
@@ -1185,6 +1218,14 @@ class CGameInst inherit IEvtInterface
 	endproc;
 
 	export proc void Evt_OnChangeSelection()
+		RefreshSelection();
+	endproc;
+
+	///MIRAGE: everything that depends on the selection (selection info for cursors, command bar, range markers, object
+	///lines / texts, spirits). Called by the engine event, and by scripts that change the selection by replacing
+	///entries (pxSel^[i] = ..., DeleteEntry), which does not send the engine event (e.g. a boarded unit replaced by its
+	///transport in CGameInputController.ValidateOwnSelection)
+	export static proc void RefreshSelection()
 		// RT#16363 - Damit das "richtig" funktioniert, muss die SelectionInfo uptodate sein
 		ms_xSelectionInfo.Init(^(CClientWrap.GetSelection()));
 		CMirageClnMgr.Get().ChangeFocus();
@@ -3159,7 +3200,7 @@ class CGameInst inherit IEvtInterface
 
 	export proc bool OnQuicksave()
 		var CConfig xConf;
-		if (CGameWrap.GetClient().GetLevelInfo().GetNumHumanPlayers() == 1 || xConf.GetB("Game/ButtonSaveMultiplayerEnable", false)) then
+		if (CGameWrap.GetClient().GetLevelInfo().GetNumHumanPlayers() == 1 || xConf.GetB("Game/ButtonSaveMultiplayerEnable", true)) then
 			var ^CUserProfileList pxList = ^(CClientWrap.GetUserProfileList());
 			var string sPath = pxList^.GetSaveGamePath() + "Quicksave.ula";
 			CEvt_SaveLevel.Send(sPath);
@@ -3171,7 +3212,7 @@ class CGameInst inherit IEvtInterface
 
 	export proc bool OnAutosave()
 		var CConfig xConf;
-		if (CGameWrap.GetClient().GetLevelInfo().GetNumHumanPlayers() == 1 || xConf.GetB("Game/ButtonSaveMultiplayerEnable", false)) then
+		if (CGameWrap.GetClient().GetLevelInfo().GetNumHumanPlayers() == 1 || xConf.GetB("Game/ButtonSaveMultiplayerEnable", true)) then
 			var ^CUserProfileList pxList = ^(CClientWrap.GetUserProfileList());
 			var string sPath = pxList^.GetSaveGamePath() + "Autosave_" + m_iAutosaveSuffix.ToString() + ".ula";
 			m_iAutosaveSuffix++;
